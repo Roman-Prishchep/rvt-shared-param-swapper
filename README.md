@@ -1,0 +1,98 @@
+**English** | [Русский](README.ru.md)
+
+<p align="center">
+  <img src="assets/logo.svg" alt="RVT Shared Parameter Swapper" width="96" />
+</p>
+
+# RVT Shared Parameter Swapper (`RvtParamSwapper.exe`)
+
+Standalone, zero-install Windows desktop tool for batch-replacing **Shared Parameters** (GUID, Name, and `DESCRIPTION` tooltips) directly inside closed Autodesk Revit files (`.rvt`, `.rte`, `.rfa`) across **Autodesk Revit 2020–2027** (plus built-in offline calibration for **Revit 2028+**) — **without launching Revit**, without Revit plugins, without Python, and without `.NET 8` runtime dependencies.
+
+> **Supported versions:** Autodesk Revit 2020–2027 (all 8 versions built-in, full Shared Parameter data type coverage) + built-in offline calibration for Revit 2028+. Revit 2019 and earlier are not supported.
+
+> **Safety First:** Original files are **never** modified in place. Every operation writes patched copies to a separate output folder, followed by post-write structural verification.
+
+---
+
+## Key Features
+
+- **Single-File Portable (`RvtParamSwapper.exe`):** All managed dependencies are embedded inside a single `.NET Framework 4.8` (`win-x64`) executable. Runs out-of-the-box on Windows 10/11.
+- **No Revit Required (Revit 2020–2027 + 2028+ Calibration):** Reads and patches OLE2 (`ole32.dll` `StgOpenStorageEx` with full container compaction), compressed streams (`gzip`/`zlib`), `CRCIO` ECC blocks, and `ElementEnvelope` records (`32-bit` in 2020–2023, `64-bit` in 2024+) with `Adler-32` checksums offline. Newer releases (`2028+`) can be calibrated directly from the desktop app using a closed model and its Shared Parameter File (`.txt`).
+- **Projects, Templates & Families:** Supports `.rvt`, `.rte`, and `.rfa` files (including `FamilyManager` `ownerEid` parameter prefixes in families).
+- **Multi-Model Aggregation & Fuzzy Auto-Match:** Drop multiple files or folders at once (Revit `*.0001.*` backups are skipped automatically) and auto-match parameters against a target **Shared Parameter File (`.txt`)** using `FuzzySharp`.
+- **Automatic Secondary Caches & Tooltip Sync:** Automatically updates Schedule column headers (including **combined schedule parameters** with strict `ElementId`-level homonym protection), Tag label preview text/RTF, and parameter `DESCRIPTION` tooltips from the target Shared Parameter File.
+- **Strict Type Guard:** Blocks incompatible `DATATYPE` swaps and `2 -> 1` many-to-one GUID collisions before any file is written.
+
+---
+
+## Quick Start (End Users)
+
+1. Download `RvtParamSwapper_v1.0.0_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
+2. Launch `RvtParamSwapper.exe`.
+
+> [!WARNING]
+> **Windows SmartScreen Notice:** Because `RvtParamSwapper.exe` is an unsigned open-source binary, Windows Defender SmartScreen may display *"Windows protected your PC"*. Click **More info** -> **Run anyway** to launch the application.
+
+3. Follow the single-screen **1 -> 2 -> 3** workflow:
+   - **1. Models & Target Shared Parameter File:** Drag & drop closed `.rvt` / `.rte` / `.rfa` files (or a folder) and verify your target **Shared Parameter File (`.txt`)** (auto-detected from `Revit.ini` if present).
+   - **2. Parameter Mapping:** Click **Auto-Match...** or assign target parameters manually. Rows where GUID and Name already match the Shared Parameter File still support seamless `DESCRIPTION` tooltip synchronization. You can also import/export mappings as JSON or CSV.
+   - **3. Output & Run:** Choose the output directory (default: `<Documents>\RvtParamSwapper_Output`). By default, the Shared Parameter File is treated as the single source of truth (empty descriptions in `.txt` clear existing tooltips in the model); check *Keep existing description if empty in Shared Parameter File* if you want to preserve them. Click **Patch Copies**.
+4. **Revit Audit Gate (Recommended):** Open the patched copies in Autodesk Revit using **File -> Open -> Audit** (and **Detach from Central** for workshared models, then **File -> Save As -> Project** — never overwrite an active Central Model in Windows Explorer) to confirm zero warnings.
+
+---
+
+## UI Overview
+
+The desktop application (`RvtParamSwapper.App`) is organized as a single-screen 3-step workspace:
+1. **Top Panel (`1. Models & Target Shared Parameter File`):** Drag-and-drop file/folder loader, file list with workshared indicator, and target Shared Parameter File (`.txt`) selector.
+2. **Center Grid (`2. Parameter Mapping`):** Parameter mapping table with quick filters (`All`, `Ready`, `Unassigned`, `Matched`, `Issues`), `Auto-Match...`, and JSON/CSV import/export.
+3. **Bottom Bar (`3. Output & Run`):** Output folder picker, *Keep existing description if empty in Shared Parameter File* toggle, real-time progress bar, `Patch N Copies` action button, and `PatchSummaryWindow` report.
+
+---
+
+## Limitations
+
+- **Supported Revit versions:** Autodesk Revit 2020–2027 are supported out of the box (with built-in offline calibration for Revit 2028+); Revit 2019 and earlier are not supported.
+- **Schedule headers (fail-closed):** Schedule header updates operate conservatively (fail-closed): manual custom headers and non-standard table layouts are safely skipped, while parameter GUIDs, names, and descriptions are updated completely.
+
+---
+
+## Building from Source (Developers)
+
+### Prerequisites
+- Windows 10/11 (x64)
+- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (builds both `net48` and `net8.0` targets without Visual Studio):
+  ```powershell
+  winget install Microsoft.DotNet.SDK.8
+  ```
+
+### Build & Package Portable Release
+```powershell
+# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.0_win-x64.zip
+powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
+```
+
+### Run .NET Build & Tests Manually
+```powershell
+dotnet build dotnet/RvtParamSwapper.sln -c Release
+dotnet test dotnet/RvtParamSwapper.sln -c Release
+```
+
+---
+
+## Repository Structure
+
+- `dotnet/RvtParamSwapper.Core/` — Core binary engine (`CrcioEccCodec`, `RevitStreamCodec`, `ElementEnvelopeCodec`, `OleStreamManager`, `RvtParamBinaryInspector`, `NamePatcher`, `SecondaryCachePatcher`, `DescriptionPatcher`, `RvtGuidPatcher`, `BatchRunner`, `RevitVersionCalibrator`, Shared Parameter Guard) and mapping/Shared Parameter File services.
+- `dotnet/RvtParamSwapper.App/` — Standalone WPF desktop application (`RvtParamSwapper.exe`, `net48` single-file).
+- `dotnet/RvtParamSwapper.Cli/` — Developer/CI CLI runner (`inspect-params`, `validate-mapping`, `patch`, `batch`, `sync-descriptions`).
+- `dotnet/RvtParamSwapper.Tests/` — xUnit test suite (`net48` and `net8.0`).
+- `assets/logo.svg` — Application vector logo.
+- `schema/mapping.schema.json` — JSON Schema (`schema_version: "1.0"`) for mapping files.
+- `scripts/build_release.ps1` — Automated test, single-file build, and ZIP packaging script.
+- `.github/workflows/` — GitHub Actions CI and Release workflows.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

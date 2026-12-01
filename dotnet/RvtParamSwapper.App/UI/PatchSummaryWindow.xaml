@@ -1,0 +1,76 @@
+<Window x:Class="RvtParamSwapper.App.UI.PatchSummaryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Batch Processing Summary"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Height="560" Width="980"
+        MinHeight="430" MinWidth="760"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI"
+        FontSize="12.5">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Summary banner -->
+        <Border x:Name="SummaryBanner" Grid.Row="0" Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock x:Name="TxtHeadline" FontSize="15.5" FontWeight="Bold" Foreground="#166534" Text="Done!" />
+                <TextBlock x:Name="TxtSubline" FontSize="12" Foreground="#334155" Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Audit reminder -->
+        <Border x:Name="AuditReminderBanner" Grid.Row="1" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+            <TextBlock x:Name="TxtAuditReminder" Text="Audit reminder: Open the patched copies in Autodesk Revit with the 'Audit' checkbox enabled to verify clean model load before replacing production files."
+                       Foreground="#1E40AF" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Batch Results DataGrid -->
+        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0" Margin="0,0,0,12">
+            <DataGrid x:Name="GridBatchResults" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserAddRows="False" CanUserDeleteRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
+                      Background="White" BorderThickness="0" RowHeight="29" AlternatingRowBackground="#FAFBFC">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="File" Width="*" Binding="{Binding FileName}" FontWeight="SemiBold" />
+                    <DataGridTemplateColumn Header="Status" Width="130" SortMemberPath="Status">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Click="BtnStatusDetail_Click" Tag="{Binding}" ToolTip="{Binding TooltipText}"
+                                        Cursor="Hand" Padding="7,2" Margin="2" HorizontalAlignment="Center"
+                                        Background="{Binding StatusBackground}" Foreground="{Binding StatusForeground}"
+                                        BorderThickness="0" FontSize="11.5" FontWeight="SemiBold">
+                                    <TextBlock Text="{Binding Status}" />
+                                </Button>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Params" Width="68" Binding="{Binding Item.MatchedCount}" />
+                    <DataGridTextColumn Header="Names" Width="68" Binding="{Binding RenamedCount}" />
+                    <DataGridTextColumn Header="Schedules/Tags" Width="105" Binding="{Binding SecondaryCachesUpdated}" />
+                    <DataGridTextColumn Header="Descriptions" Width="90" Binding="{Binding DescriptionsUpdated}" />
+                    <DataGridTextColumn Header="Quarantined" Width="88" Binding="{Binding QuarantinedCount}" />
+                    <DataGridTextColumn Header="Duration" Width="78" Binding="{Binding DurationDisplay}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <!-- Action buttons -->
+        <DockPanel Grid.Row="3" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                <Button x:Name="BtnOpenOutputFolder" Content="Open Output Folder" Style="{StaticResource PrimaryButtonStyle}"
+                        Click="BtnOpenOutputFolder_Click" />
+                <Button x:Name="BtnOpenQuarantine" Content="Open Quarantine Report" Style="{StaticResource ToolbarButtonStyle}"
+                        Visibility="Collapsed" Click="BtnOpenQuarantine_Click" />
+            </StackPanel>
+            <Button DockPanel.Dock="Right" Content="Close" Style="{StaticResource ToolbarButtonStyle}" MinWidth="90" Margin="0"
+                    IsDefault="True" IsCancel="True" Click="BtnClose_Click" />
+        </DockPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,125 @@
+<Window x:Class="RvtParamSwapper.App.UI.CalibrateVersionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Revit Version Calibration"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Height="640" Width="820"
+        MinHeight="540" MinWidth="700"
+        WindowStartupLocation="CenterOwner"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI"
+        FontSize="12.5">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="12,9" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TxtHeaderTitle" Text="Calibrate Support for Newer Autodesk Revit Release (2028+)"
+                           FontSize="14.5" FontWeight="Bold" Foreground="#92400E" />
+                <TextBlock Text="Probes the binary partition layout directly from a closed Revit model and learns non-Forge parameter class tags by pairing it with its source Shared Parameter File (.txt)."
+                           Foreground="#78350F" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Step 1: Model Selection & Structure Probe -->
+        <Border Grid.Row="1" Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="1. Revit Model (.rvt / .rte / .rfa):"
+                           FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="TxtModelPath" Grid.Row="0" Grid.Column="1" IsReadOnly="True"
+                         Padding="7,5" Background="#F8FAFC" BorderBrush="#CBD5E1" Margin="0,0,8,0" />
+                <Button x:Name="BtnBrowseModel" Grid.Row="0" Grid.Column="2" Content="Browse..."
+                        Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" Click="BtnBrowseModel_Click" />
+                <Button x:Name="BtnProbeStructure" Grid.Row="0" Grid.Column="3" Content="Probe Structure"
+                        Style="{StaticResource ToolbarButtonStyle}" Margin="0" Click="BtnProbeStructure_Click" />
+
+                <TextBlock x:Name="TxtProbeStatus" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4"
+                           Margin="0,7,0,0" Foreground="#475569" FontSize="12" TextWrapping="Wrap"
+                           Text="Select a model from the new Revit version and click 'Probe Structure'." />
+            </Grid>
+        </Border>
+
+        <!-- Step 2: Shared Parameter File (.txt) & Class Tag Learning -->
+        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="2. Shared Parameter File (.txt):"
+                           FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="TxtSharedParamPath" Grid.Row="0" Grid.Column="1" IsReadOnly="True"
+                         Padding="7,5" Background="#F8FAFC" BorderBrush="#CBD5E1" Margin="0,0,8,0" />
+                <Button x:Name="BtnBrowseTxt" Grid.Row="0" Grid.Column="2" Content="Browse .txt..."
+                        Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,6,0" Click="BtnBrowseTxt_Click" />
+                <Button x:Name="BtnLearnClassTags" Grid.Row="0" Grid.Column="3" Content="Learn Class Tags"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0" Click="BtnLearnClassTags_Click" />
+
+                <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="BtnGenerateTemplate" Content="Create Calibration Template (.txt)..."
+                            Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,10,0" Click="BtnGenerateTemplate_Click" />
+                    <TextBlock Text="Tip: Load this 13-parameter template into a blank Revit project, save it, then pair both files above."
+                               Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <TextBlock x:Name="TxtLearnStatus" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="4"
+                           Margin="0,7,0,0" Foreground="#475569" FontSize="12" TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+
+        <!-- Details & Learned Profile Preview -->
+        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Margin="0,0,0,12" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="10,6">
+                    <TextBlock Text="Calibrated Version Profile Summary &amp; Class Tags" FontWeight="SemiBold" Foreground="#1E293B" />
+                </Border>
+                <TextBox x:Name="TxtProfileDetails" Grid.Row="1" IsReadOnly="True" BorderThickness="0"
+                         Padding="10" FontFamily="Consolas" FontSize="11.5"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         TextWrapping="NoWrap" Background="White" Foreground="#0F172A" />
+            </Grid>
+        </Border>
+
+        <!-- Footer Actions -->
+        <DockPanel Grid.Row="4" LastChildFill="False">
+            <Button x:Name="BtnExportJson" DockPanel.Dock="Left" Content="Export JSON for GitHub Issue..."
+                    Style="{StaticResource ToolbarButtonStyle}" IsEnabled="False" Click="BtnExportJson_Click" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Cancel" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,8,0"
+                        IsCancel="True" Click="BtnCancel_Click" />
+                <Button x:Name="BtnSaveProfile" Content="Save Profile &amp; Rescan"
+                        Style="{StaticResource PrimaryButtonStyle}" Margin="0" IsEnabled="False" Click="BtnSaveProfile_Click" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

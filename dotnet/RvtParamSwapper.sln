@@ -1,0 +1,75 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RvtParamSwapper.Core", "RvtParamSwapper.Core\RvtParamSwapper.Core.csproj", "{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}"
+EndProject
+Project("{FAE04EC0-301F-4B2A-9D8E-112233445503}") = "RvtParamSwapper.Tests", "RvtParamSwapper.Tests\RvtParamSwapper.Tests.csproj", "{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RvtParamSwapper.Cli", "RvtParamSwapper.Cli\RvtParamSwapper.Cli.csproj", "{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RvtParamSwapper.App", "RvtParamSwapper.App\RvtParamSwapper.App.csproj", "{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+		Release_R2022|Any CPU = Release_R2022|Any CPU
+		Release_R2023|Any CPU = Release_R2023|Any CPU
+		Release_R2024|Any CPU = Release_R2024|Any CPU
+		Release_R2025|Any CPU = Release_R2025|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2022|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2022|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2023|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2023|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2024|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2024|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2025|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445501}.Release_R2025|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2022|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2022|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2023|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2023|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2024|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2024|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2025|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445503}.Release_R2025|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2022|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2022|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2023|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2023|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2024|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2024|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2025|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445504}.Release_R2025|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2022|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2022|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2023|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2023|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2024|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2024|Any CPU.Build.0 = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2025|Any CPU.ActiveCfg = Release|Any CPU
+		{B6D9A5E1-7C3F-4B2A-9D8E-112233445505}.Release_R2025|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rvt-shared-param-swapper.local/schema/mapping.schema.json",
+  "title": "Revit Shared Parameter Mapping Specification",
+  "description": "Mapping specification for replacing shared parameter GUIDs, names (arbitrary length), and/or Shared Parameter File (.txt) descriptions (UpdateDescriptionOnly when old_guid == new_guid and old_name == new_name with options.update_descriptions = true) in Autodesk Revit (.rvt/.rfa/.rte) files.",
+  "type": "object",
+  "required": ["schema_version", "mappings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "source_project": {
+      "type": ["string", "null"]
+    },
+    "revit_version": {
+      "type": ["string", "null"]
+    },
+    "target_fop_path": {
+      "type": ["string", "null"]
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "update_schedule_headers": {
+          "type": "boolean",
+          "default": false
+        },
+        "update_tag_label_previews": {
+          "type": "boolean",
+          "default": false
+        },
+        "update_descriptions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Synchronize SharedParameterElement DESCRIPTION from target Shared Parameter File (.txt); when true, also allows UpdateDescriptionOnly rows where old_guid == new_guid and old_name == new_name."
+        }
+      }
+    },
+    "mappings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["old_guid", "new_guid"],
+        "additionalProperties": false,
+        "properties": {
+          "old_guid": {
+            "type": "string",
+            "pattern": "^\\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\}?$"
+          },
+          "new_guid": {
+            "type": "string",
+            "pattern": "^\\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\}?$"
+          },
+          "old_name": {
+            "type": ["string", "null"]
+          },
+          "new_name": {
+            "type": ["string", "null"]
+          },
+          "data_type": {
+            "type": ["string", "null"]
+          },
+          "element_id": {
+            "type": ["integer", "null"]
+          },
+          "patch_name": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    }
+  }
+}

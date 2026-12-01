@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build portable release
+        run: powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $zips = Get-ChildItem -Path dist -Filter "RvtParamSwapper_v*_win-x64.zip"
+          if (-not $zips) { throw "No release ZIP found in dist/." }
+          $lines = foreach ($z in $zips) {
+              $h = (Get-FileHash -Path $z.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$h  $($z.Name)"
+          }
+          Set-Content -Path "dist/SHA256SUMS.txt" -Value $lines -Encoding ASCII
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/RvtParamSwapper_v*_win-x64.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

@@ -1,0 +1,407 @@
+<Window x:Class="RvtParamSwapper.App.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="RVT Shared Parameter Swapper"
+        Icon="pack://application:,,,/Assets/app.ico"
+        Height="800" Width="1180"
+        MinHeight="640" MinWidth="920"
+        WindowStartupLocation="CenterScreen"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI"
+        FontSize="12.5"
+        AllowDrop="True"
+        PreviewDragOver="Window_PreviewDragOver"
+        Drop="Window_Drop"
+        Closing="Window_Closing">
+
+    <Grid Margin="14,10,14,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- HEADER -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnGitHub" Content="GitHub" Style="{StaticResource ToolbarButtonStyle}"
+                        ToolTip="Open project repository on GitHub" Click="BtnGitHub_Click" />
+                <Button Style="{StaticResource InfoButtonStyle}" Margin="2,0,0,0" Tag="AppOverview" Click="HelpButton_Click" />
+            </StackPanel>
+
+            <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="RVT Shared Parameter Swapper" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                    <Border Background="#DBEAFE" CornerRadius="4" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtAppVersion" Text="v1.0.0" FontSize="11" FontWeight="Bold" Foreground="#1D4ED8" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="Offline shared parameter GUID, name &amp; description swapper for closed .rvt / .rte / .rfa files (source files are never modified in-place)."
+                           FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- BLOCK 1: MODELS & TARGET SHARED PARAMETER FILE -->
+        <Border Grid.Row="1" Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Row A: Smart Drop-Zone (Empty state vs Compact loaded state) -->
+                <Border x:Name="BorderDropZone" Grid.Row="0" Margin="0,0,0,10" AllowDrop="True"
+                        PreviewDragOver="Window_PreviewDragOver" Drop="Window_Drop">
+                    <Grid>
+                        <!-- Empty state -->
+                        <Border x:Name="EmptyDropZonePanel" Background="#F8FAFC" BorderBrush="#94A3B8" BorderThickness="1.5"
+                                CornerRadius="6" Padding="14,12">
+                            <DockPanel LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnAddFilesEmpty" Content="Add Files..." Style="{StaticResource ToolbarButtonStyle}"
+                                            Click="BtnAddFiles_Click" />
+                                    <Button Style="{StaticResource InfoButtonStyle}" Margin="0,0,8,0" Tag="AddFiles" Click="HelpButton_Click" />
+                                    <Button x:Name="BtnAddFolderEmpty" Content="Add Folder..." Style="{StaticResource ToolbarButtonStyle}"
+                                            Click="BtnAddFolder_Click" />
+                                    <Button Style="{StaticResource InfoButtonStyle}" Margin="0" Tag="AddFolder" Click="HelpButton_Click" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="1. Drop closed .rvt / .rte / .rfa files or a folder here"
+                                               FontWeight="SemiBold" FontSize="13.5" Foreground="#1E293B" />
+                                    <TextBlock Text="Folders are always scanned recursively (Revit *.0001.* backups ignored). You can also drop your Shared Parameter File (.txt) anywhere."
+                                               FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Compact Loaded State -->
+                        <Border x:Name="LoadedSummaryPanel" Visibility="Collapsed"
+                                Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,7">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="1. Models:" FontWeight="SemiBold" Foreground="#1E3A8A" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <Button x:Name="BtnFilesSummary" Background="#FFFFFF" BorderBrush="#93C5FD" BorderThickness="1"
+                                            Padding="9,4" Cursor="Hand" Click="BtnFilesSummary_Click"
+                                            ToolTip="Click to view or remove individual files">
+                                        <TextBlock x:Name="TxtFilesSummary" Text="0 files loaded" Foreground="#1E40AF" FontWeight="SemiBold" />
+                                    </Button>
+
+                                    <Popup x:Name="FilesListPopup" PlacementTarget="{Binding ElementName=BtnFilesSummary}"
+                                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="4">
+                                        <Border Background="White" BorderBrush="#94A3B8" BorderThickness="1" CornerRadius="6"
+                                                Padding="10" MinWidth="460" MaxWidth="680" MaxHeight="320">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Loaded Closed Files" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,8" />
+                                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                                    <ItemsControl x:Name="LstLoadedFilesPopup">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,5">
+                                                                    <Grid>
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" Foreground="#0F172A" />
+                                                                            <TextBlock Text="{Binding FilePath}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                                                                        </StackPanel>
+                                                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="#475569" FontSize="11.5" Margin="0,0,10,0">
+                                                                            <Run Text="Revit " /><Run Text="{Binding RevitVersion, Mode=OneWay}" />
+                                                                            <Run Text=" • " /><Run Text="{Binding FileSizeDisplay, Mode=OneWay}" />
+                                                                            <Run Text=" • " /><Run Text="{Binding ActiveRecordsCount, Mode=OneWay}" /><Run Text=" active" />
+                                                                        </TextBlock>
+                                                                        <Border Grid.Column="2" Background="{Binding WorksharingBackground}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                            <TextBlock Text="{Binding WorksharingLabel}" Foreground="{Binding WorksharingForeground}" FontSize="11" FontWeight="SemiBold" />
+                                                                        </Border>
+                                                                        <Button Grid.Column="3" Content="✕" Width="22" Height="22" Padding="0"
+                                                                                Background="#FEF2F2" Foreground="#B91C1C" BorderBrush="#FCA5A5" BorderThickness="1"
+                                                                                Cursor="Hand" Tag="{Binding FilePath}" ToolTip="Remove this file"
+                                                                                Click="BtnRemoveLoadedFile_Click" />
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </Grid>
+                                        </Border>
+                                    </Popup>
+
+                                    <Button x:Name="BtnWorksharedBadge" Visibility="Collapsed" Margin="8,0,0,0"
+                                            Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                                            Padding="8,4" Cursor="Hand" Click="BtnWorksharedBadge_Click"
+                                            ToolTip="Click for important Central/Local workshared model workflow">
+                                        <TextBlock Text="⚠ Workshared (i)" Foreground="#B45309" FontWeight="Bold" FontSize="11.5" />
+                                    </Button>
+                                </StackPanel>
+
+                                <TextBlock x:Name="TxtScanStatus" Grid.Column="1" VerticalAlignment="Center" Foreground="#1D4ED8"
+                                           FontWeight="SemiBold" Margin="10,0,10,0" />
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnAddFilesCompact" Content="+ Files" Style="{StaticResource ToolbarButtonStyle}"
+                                            Padding="9,4" Click="BtnAddFiles_Click" />
+                                    <Button x:Name="BtnAddFolderCompact" Content="+ Folder" Style="{StaticResource ToolbarButtonStyle}"
+                                            Padding="9,4" Click="BtnAddFolder_Click" />
+                                    <Button x:Name="BtnClearFiles" Content="Clear" Style="{StaticResource DangerButtonStyle}"
+                                            Padding="9,4" Margin="0" Click="BtnClearFiles_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- Row B: Target Shared Parameter File -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Shared Parameter File (.txt):" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <Button Grid.Column="1" Style="{StaticResource InfoButtonStyle}" Margin="0,0,8,0" Tag="FopFile" Click="HelpButton_Click" />
+                    <TextBox x:Name="TxtFopPath" Grid.Column="2" IsReadOnly="True" Padding="8,5" Background="#F8FAFC" BorderBrush="#CBD5E1"
+                             Foreground="#0F172A" VerticalContentAlignment="Center" Margin="0,0,8,0"
+                             Text="No Shared Parameter File selected..." />
+                    <Button x:Name="BtnBrowseFop" Grid.Column="3" Content="Browse .txt..." Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,8,0" Click="BtnBrowseFop_Click" />
+                    <Border x:Name="FopStatusBadge" Grid.Column="4" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1"
+                            CornerRadius="4" Padding="9,4" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtFopStatus" Text="Not loaded" Foreground="#475569" FontWeight="SemiBold" FontSize="11.5" />
+                    </Border>
+                </Grid>
+
+                <!-- Optional Warning Strip -->
+                <Border x:Name="BannerModelWarnings" Grid.Row="2" Visibility="Collapsed" Margin="0,8,0,0"
+                        Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="4" Padding="9,5">
+                    <TextBlock x:Name="TxtModelWarnings" Foreground="#92400E" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Contextual Version Notice (Collapsed cleanly for supported Revit 2020-2027) -->
+                <Border x:Name="BannerVersionNotice" Grid.Row="3" Visibility="Collapsed" Margin="0,8,0,0"
+                        Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="4" Padding="9,6">
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="BtnCalibrateVersion" DockPanel.Dock="Right" Content="Calibrate Version..."
+                                Style="{StaticResource ToolbarButtonStyle}" Padding="10,3" Margin="10,0,0,0"
+                                Visibility="Collapsed" Click="BtnCalibrateVersion_Click" />
+                        <TextBlock x:Name="TxtVersionNotice" VerticalAlignment="Center" Foreground="#92400E"
+                                   FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- BLOCK 2: PARAMETER MAPPING (main working canvas) -->
+        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Toolbar -->
+                <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="2. Parameter Mapping" FontWeight="Bold" FontSize="13.5" Foreground="#0F172A"
+                                   VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button x:Name="BtnAutoMatch" Content="Auto-Match..." Style="{StaticResource PrimaryButtonStyle}"
+                                IsEnabled="False" Click="BtnAutoMatch_Click" />
+                        <Button Style="{StaticResource InfoButtonStyle}" Tag="AutoMatch" Click="HelpButton_Click" />
+                        <Button x:Name="BtnImportMapping" Content="Import" Style="{StaticResource ToolbarButtonStyle}"
+                                Click="BtnImportMapping_Click" />
+                        <Button Style="{StaticResource InfoButtonStyle}" Tag="ImportMapping" Click="HelpButton_Click" />
+                        <Button x:Name="BtnExportMapping" Content="Export" Style="{StaticResource ToolbarButtonStyle}"
+                                IsEnabled="False" Click="BtnExportMapping_Click" />
+                        <Button Style="{StaticResource InfoButtonStyle}" Tag="ExportMapping" Click="HelpButton_Click" />
+                        <Button x:Name="BtnClearMappings" Content="Clear" Style="{StaticResource ToolbarButtonStyle}"
+                                IsEnabled="False" Margin="0" Click="BtnClearMappings_Click" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Search:" VerticalAlignment="Center" Foreground="#475569" Margin="0,0,6,0" />
+                        <TextBox x:Name="TxtMappingSearch" Width="210" Padding="6,4" BorderBrush="#CBD5E1"
+                                 ToolTip="Filter parameters by name, GUID, type, or target"
+                                 TextChanged="MappingFilter_Changed" />
+                        <TextBlock Text="Filter:" VerticalAlignment="Center" Foreground="#475569" Margin="10,0,6,0" />
+                        <ComboBox x:Name="CmbMappingFilter" Width="130" Padding="6,4" SelectedIndex="0"
+                                  SelectionChanged="MappingFilter_Changed">
+                            <ComboBoxItem Content="All" />
+                            <ComboBoxItem Content="Ready" />
+                            <ComboBoxItem Content="Unassigned" />
+                            <ComboBoxItem Content="Matched" />
+                            <ComboBoxItem Content="Issues" />
+                        </ComboBox>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- DataGrid -->
+                <DataGrid x:Name="GridMapping" Grid.Row="1" AutoGenerateColumns="False"
+                          CanUserAddRows="False" CanUserDeleteRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
+                          Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                          RowHeight="42" AlternatingRowBackground="#FAFBFC">
+                    <DataGrid.Columns>
+                        <!-- Col 1: Project Parameter -->
+                        <DataGridTemplateColumn Header="Project Parameter" Width="1.2*" SortMemberPath="ProjectParam.Name">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center" Margin="6,2">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ProjectParam.Name}" FontWeight="SemiBold" Foreground="#0F172A" />
+                                            <Border Background="#DBEAFE" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip="{Binding DescriptionTooltip}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasDescription}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="Desc" FontSize="10" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding GuidAndGroupDisplay}" FontSize="11" Foreground="#64748B"
+                                                   FontFamily="Consolas" Margin="0,1,0,0" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Col 2: Files (Collapsed when <= 1 file) -->
+                        <DataGridTemplateColumn x:Name="ColMappingFiles" Header="Files" Width="76" Visibility="Collapsed"
+                                                SortMemberPath="ProjectParam.FoundInFilesCount">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ProjectParam.FilesSummary}" ToolTip="{Binding ProjectParam.FilesTooltip}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Col 3: Data Type -->
+                        <DataGridTextColumn Header="Data Type" Width="165" IsReadOnly="True"
+                                            Binding="{Binding ProjectParam.TypeDisplay}" />
+
+                        <!-- Col 4: Target Shared Parameter ComboBox -->
+                        <DataGridTemplateColumn Header="Target Parameter (SP File)" Width="1.5*" SortMemberPath="TargetSortKey">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <ComboBox Margin="4,5" Padding="6,4"
+                                              ItemsSource="{Binding Candidates}"
+                                              SelectedItem="{Binding SelectedCandidate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              DisplayMemberPath="DisplayText">
+                                        <ComboBox.ItemContainerStyle>
+                                            <Style TargetType="ComboBoxItem">
+                                                <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+                                                <Setter Property="ToolTip" Value="{Binding DisabledReason}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelectable}" Value="False">
+                                                        <Setter Property="Foreground" Value="#94A3B8" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ComboBox.ItemContainerStyle>
+                                    </ComboBox>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Col 5: Scenario / Status -->
+                        <DataGridTemplateColumn Header="Scenario / Status" Width="165" SortMemberPath="StatusSortKey">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Click="BtnMappingStatus_Click" Tag="{Binding}" ToolTip="{Binding StatusDetail}"
+                                            Cursor="Hand" Padding="8,3" Margin="4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Background="{Binding StatusBackground}" Foreground="{Binding StatusForeground}"
+                                            BorderThickness="0" FontSize="11.5" FontWeight="SemiBold">
+                                        <TextBlock Text="{Binding StatusLabel}" />
+                                    </Button>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Footer counts -->
+                <TextBlock x:Name="TxtMappingSummary" Grid.Row="2" Margin="2,7,0,0" Foreground="#475569" FontSize="12"
+                           Text="Add closed .rvt / .rte / .rfa files and select a Shared Parameter File (.txt) to configure parameter mapping." />
+            </Grid>
+        </Border>
+
+        <!-- BLOCK 3: OUTPUT & RUN -->
+        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="10,8">
+            <StackPanel>
+                <!-- Always-visible Output & Primary Run Bar -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="3. Output Folder:" FontWeight="SemiBold" Foreground="#1E293B"
+                               VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <Button Grid.Column="1" Style="{StaticResource InfoButtonStyle}" Margin="0,0,8,0" Tag="OutputFolder" Click="HelpButton_Click" />
+                    <TextBox x:Name="TxtOutputFolder" Grid.Column="2" Padding="8,6" BorderBrush="#CBD5E1" Background="#FFFFFF"
+                             VerticalContentAlignment="Center" Margin="0,0,8,0"
+                             TextChanged="TxtOutputFolder_TextChanged" />
+                    <Button x:Name="BtnBrowseOutput" Grid.Column="3" Content="Change..." Style="{StaticResource ToolbarButtonStyle}"
+                            Margin="0,0,10,0" Click="BtnBrowseOutput_Click" />
+
+                    <!-- Inline batch progress -->
+                    <StackPanel x:Name="BatchProgressPanel" Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="0,0,10,0" Visibility="Collapsed">
+                        <ProgressBar x:Name="PbarBatch" Width="130" Height="16" Minimum="0" Maximum="100" IsIndeterminate="False" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock x:Name="TxtBatchProgress" VerticalAlignment="Center" Foreground="#1D4ED8" FontWeight="SemiBold"
+                                   Width="210" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,0,8,0" />
+                        <Button x:Name="BtnCancelBatch" Content="Cancel" Style="{StaticResource DangerButtonStyle}"
+                                Padding="8,4" Margin="0" Click="BtnCancelBatch_Click" />
+                    </StackPanel>
+
+                    <Button x:Name="BtnPatchCopies" Grid.Column="5" Content="Patch Copies" Style="{StaticResource PrimaryButtonStyle}"
+                            Padding="18,8" FontSize="13.5" Margin="0" IsEnabled="False" Click="BtnPatchCopies_Click" />
+                </Grid>
+
+                <!-- Description sync behavior toggle -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,7,0,0">
+                    <CheckBox x:Name="ChkKeepExistingDescriptionIfEmpty"
+                              Content="Keep existing description if empty in Shared Parameter File"
+                              IsChecked="False"
+                              Foreground="#475569"
+                              VerticalAlignment="Center" Margin="0,0,5,0"
+                              Checked="KeepExistingDescriptionIfEmpty_Changed"
+                              Unchecked="KeepExistingDescriptionIfEmpty_Changed" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Margin="0" Tag="KeepExistingDescriptionIfEmpty" Click="HelpButton_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

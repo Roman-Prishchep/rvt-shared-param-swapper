@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="RVT Shared Parameter Swapper logo">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="8" x2="248" y2="248" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="55%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="cyanGrad" x1="68" y1="134" x2="198" y2="186" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#7DD3FC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square tile -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <rect x="11" y="11" width="234" height="234" rx="49" fill="none" stroke="#60A5FA" stroke-opacity="0.30" stroke-width="3"/>
+
+  <!-- Subtle architectural parameter frame brackets [ ] -->
+  <path d="M 52 56 L 38 56 Q 34 56 34 60 L 34 196 Q 34 200 38 200 L 52 200"
+        fill="none" stroke="#93C5FD" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 204 56 L 218 56 Q 222 56 222 60 L 222 196 Q 222 200 218 200 L 204 200"
+        fill="none" stroke="#93C5FD" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Top parameter node + right swap arrow (Pure White) -->
+  <circle cx="72" cy="96" r="14" fill="#FFFFFF"/>
+  <path d="M 104 96 L 180 96" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 154 70 L 184 96 L 154 122" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Bottom parameter node + left swap arrow (Sky Cyan) -->
+  <circle cx="184" cy="160" r="14" fill="url(#cyanGrad)"/>
+  <path d="M 152 160 L 76 160" fill="none" stroke="url(#cyanGrad)" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 102 134 L 72 160 L 102 186" fill="none" stroke="url(#cyanGrad)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
