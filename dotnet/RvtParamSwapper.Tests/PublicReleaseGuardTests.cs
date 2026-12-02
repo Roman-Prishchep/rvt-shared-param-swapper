@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
-using RvtParamSwapper.App.Services;
 using Xunit;
 
 namespace RvtParamSwapper.Tests
@@ -145,7 +145,7 @@ namespace RvtParamSwapper.Tests
         }
 
         [Fact]
-        public void BrandingAssetsAndAppVersionAreValidForV100()
+        public void BrandingAssetsAndAppVersionAreValid()
         {
             string root = TestPaths.FindRepoRoot();
 
@@ -177,11 +177,41 @@ namespace RvtParamSwapper.Tests
             }
             Assert.Equal(new[] { 16, 24, 32, 48, 64, 128, 256 }, sizes.OrderBy(x => x).ToArray());
 
-            Assembly appAsm = typeof(AppLinks).Assembly;
-            Assert.Equal(new Version(1, 0, 0, 0), appAsm.GetName().Version);
-            var infoAttr = appAsm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-            Assert.NotNull(infoAttr);
-            Assert.StartsWith("1.0.0", infoAttr!.InformationalVersion, StringComparison.Ordinal);
+            string appCsproj = File.ReadAllText(
+                Path.Combine(root, "dotnet", "RvtParamSwapper.App", "RvtParamSwapper.App.csproj"),
+                Encoding.UTF8);
+            var verMatch = Regex.Match(appCsproj, @"<Version>([^<]+)</Version>");
+            Assert.True(verMatch.Success, "Could not locate <Version> in RvtParamSwapper.App.csproj.");
+            string csprojVerStr = verMatch.Groups[1].Value.Trim();
+            Version csprojVer = Version.Parse(csprojVerStr);
+            Assert.True(csprojVer >= new Version(1, 0, 1), $"Expected App version >= 1.0.1, got {csprojVerStr}");
+
+            Version expectedFourPart = new Version(csprojVer.Major, csprojVer.Minor, Math.Max(0, csprojVer.Build), 0);
+            var asmVerMatch = Regex.Match(appCsproj, @"<AssemblyVersion>([^<]+)</AssemblyVersion>");
+            Assert.True(asmVerMatch.Success, "Could not locate <AssemblyVersion> in RvtParamSwapper.App.csproj.");
+            Assert.Equal(expectedFourPart, Version.Parse(asmVerMatch.Groups[1].Value.Trim()));
+
+            var fileVerMatch = Regex.Match(appCsproj, @"<FileVersion>([^<]+)</FileVersion>");
+            Assert.True(fileVerMatch.Success, "Could not locate <FileVersion> in RvtParamSwapper.App.csproj.");
+            Assert.Equal(expectedFourPart, Version.Parse(fileVerMatch.Groups[1].Value.Trim()));
+
+            string buildScript = File.ReadAllText(Path.Combine(root, "scripts", "build_release.ps1"), Encoding.UTF8);
+            var scriptVerMatch = Regex.Match(buildScript, @"\[string\]\$Version\s*=\s*""([^""]+)""");
+            Assert.True(scriptVerMatch.Success, "Could not locate default $Version in scripts/build_release.ps1.");
+            Assert.Equal(csprojVerStr, scriptVerMatch.Groups[1].Value.Trim());
+
+            string testAsmDir = Path.GetDirectoryName(typeof(PublicReleaseGuardTests).Assembly.Location) ?? string.Empty;
+            string config = Directory.GetParent(testAsmDir)?.Name ?? "Release";
+            string appExePath = Path.Combine(root, "dotnet", "RvtParamSwapper.App", "bin", config, "net48", "RvtParamSwapper.exe");
+            if (File.Exists(appExePath))
+            {
+                AssemblyName exeAsm = AssemblyName.GetAssemblyName(appExePath);
+                Assert.Equal(expectedFourPart, exeAsm.Version);
+                FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(appExePath);
+                Assert.Equal(expectedFourPart.ToString(), fvi.FileVersion);
+                Assert.NotNull(fvi.ProductVersion);
+                Assert.StartsWith(csprojVerStr, fvi.ProductVersion!, StringComparison.Ordinal);
+            }
         }
 
         private static IEnumerable<string> EnumeratePublicTextFiles(string root)

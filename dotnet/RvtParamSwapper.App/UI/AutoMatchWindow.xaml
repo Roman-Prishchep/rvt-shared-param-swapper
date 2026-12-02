@@ -98,8 +98,8 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource InfoButtonStyle}" Tag="PreviewHelp" Click="BtnHelp_Click" Margin="8,0,0,0"
                         ToolTip="Click to read how Auto-Match scoring works" />
                 <StackPanel>
-                    <TextBlock Text="Auto-Match Candidates Preview" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
-                    <TextBlock Text="Review proposed matches found by GUID, exact name, prefix/group core normalization (e.g. ORG_01_Floor ↔ STD_08_Floor), and fuzzy similarity. Only checked rows will be applied."
+                    <TextBlock x:Name="TxtHeaderTitle" Text="Auto-Match Candidates Preview" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
+                    <TextBlock x:Name="TxtHeaderSubtitle" Text="Review proposed matches found by GUID, exact name, prefix/group core normalization (e.g. ORG_01_Floor ↔ STD_08_Floor), and fuzzy similarity. Only checked rows will be applied."
                                FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,2,0,0" />
                 </StackPanel>
             </DockPanel>
@@ -119,7 +119,13 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <TextBlock Text="Min Fuzzy Score:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,6,0" />
+                    <TextBlock Text="Mode:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,6,0" />
+                    <ComboBox x:Name="CmbMatchMode" Width="145" SelectedIndex="2" SelectionChanged="CmbMatchMode_SelectionChanged" VerticalContentAlignment="Center" Padding="6,3" Margin="0,0,12,0">
+                        <ComboBoxItem Content="By Name" Tag="ByName" />
+                        <ComboBoxItem Content="By GUID" Tag="ByGuid" />
+                        <ComboBoxItem Content="All (GUID + Name)" Tag="All" />
+                    </ComboBox>
+                    <TextBlock x:Name="LblMinScore" Text="Min Fuzzy Score:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,6,0" />
                     <ComboBox x:Name="CmbMinScore" Width="135" SelectedIndex="0" SelectionChanged="CmbMinScore_SelectionChanged" VerticalContentAlignment="Center" Padding="6,3">
                         <ComboBoxItem Content="55% (Broad)" Tag="55" />
                         <ComboBoxItem Content="70% (Balanced)" Tag="70" />
@@ -142,7 +148,7 @@
             </StackPanel>
             <Grid>
                 <TextBox x:Name="TxtSearch" Padding="8,5" VerticalContentAlignment="Center" BorderBrush="#CBD5E1" TextChanged="TxtSearch_TextChanged" />
-                <TextBlock Text="Filter by project parameter name or matched target name..."
+                <TextBlock Text="Filter by parameter name, GUID, or match method..."
                            IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">

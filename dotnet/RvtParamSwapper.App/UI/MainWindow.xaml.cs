@@ -49,9 +49,11 @@ namespace RvtParamSwapper.App.UI
                     "Target Shared Parameter File (.txt)",
                     "Your standard Autodesk Revit Shared Parameter (.txt) file defining the target GUIDs, names, data types, and descriptions."),
                 ["AutoMatch"] = (
-                    "Auto-Match Preview",
-                    "Automatically matches project parameters against the loaded Shared Parameter File using GUID match, exact name, prefix/group normalization, and fuzzy similarity.\n\n" +
-                    "You can review and adjust checkboxes before applying."),
+                    "Auto-Match Modes (By Name / By GUID)",
+                    "Choose the matching strategy from the Auto-Match dropdown:\n\n" +
+                    "• By Name... — matches parameters by exact name, prefix/group normalization, and fuzzy similarity to migrate models onto a new Shared Parameter File.\n" +
+                    "• By GUID... — matches strictly by existing GUID to rename parameters or sync descriptions without changing GUIDs (already up-to-date parameters are skipped automatically).\n\n" +
+                    "You can switch modes and review or adjust checkboxes inside the preview dialog before applying."),
                 ["ImportMapping"] = (
                     "Import Mapping (.json / .csv)",
                     "Loads an existing mapping file into the grid. Parameters not present in the loaded files remain unaffected."),
@@ -79,7 +81,7 @@ namespace RvtParamSwapper.App.UI
                     : attr.InformationalVersion;
             }
             var ver = typeof(MainWindow).Assembly.GetName().Version;
-            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.0";
+            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.1";
         }
 
         private AppSettings _settings;
@@ -841,6 +843,27 @@ namespace RvtParamSwapper.App.UI
         private void BtnAutoMatch_Click(object sender, RoutedEventArgs e)
         {
             if (_currentSnapshot == null || _fopDocument == null) return;
+            if (BtnAutoMatch.ContextMenu != null)
+            {
+                BtnAutoMatch.ContextMenu.PlacementTarget = BtnAutoMatch;
+                BtnAutoMatch.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                BtnAutoMatch.ContextMenu.IsOpen = true;
+            }
+        }
+
+        private void MenuAutoMatchByName_Click(object sender, RoutedEventArgs e)
+        {
+            OpenAutoMatchDialog(AutoMatchMode.ByName);
+        }
+
+        private void MenuAutoMatchByGuid_Click(object sender, RoutedEventArgs e)
+        {
+            OpenAutoMatchDialog(AutoMatchMode.ByGuid);
+        }
+
+        private void OpenAutoMatchDialog(AutoMatchMode initialMode)
+        {
+            if (_currentSnapshot == null || _fopDocument == null) return;
 
             var alreadyAssignedProj = new HashSet<string>(StringComparer.Ordinal);
             var alreadyClaimedFop = new HashSet<string>(StringComparer.Ordinal);
@@ -865,7 +888,8 @@ namespace RvtParamSwapper.App.UI
                 alreadyAssignedProj,
                 alreadyClaimedFop,
                 updateDesc,
-                overwriteEmpty)
+                overwriteEmpty,
+                initialMode)
             {
                 Owner = this
             };

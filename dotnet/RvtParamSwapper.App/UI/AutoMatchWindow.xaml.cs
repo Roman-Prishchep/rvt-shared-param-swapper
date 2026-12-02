@@ -22,13 +22,12 @@ namespace RvtParamSwapper.App.UI
             new Dictionary<string, (string Title, string Body)>(StringComparer.Ordinal)
             {
                 ["PreviewHelp"] = (
-                    "How Auto-Match & Fuzzy Matching Works",
+                    "How Auto-Match Modes & Scoring Work",
                     "Matches are searched only among type-compatible, collision-free parameters from your Shared Parameter File (rows with Cross-File Type Conflicts are excluded):\n\n" +
-                    "• 100% GUID Match — same GUID (Rename Only or Already Matches).\n" +
-                    "• 99–100% Exact Name — identical parameter names.\n" +
-                    "• 95% Core Match — strips organization prefixes (ADSK_, BIM_, ORG_, STD_, PRJ_, etc.) and group numbers (e.g. ORG_01_Floor ↔ STD_08_Floor).\n" +
-                    "• 55–93% Fuzzy Match (FuzzySharp) — finds partial/reordered/renamed terms when both prefix and wording changed.\n\n" +
-                    "Matches ≥85% are checked by default. Lower-confidence fuzzy guesses are shown unchecked for your review."),
+                    "• By GUID — matches strictly by existing GUID (100%) to rename parameters or sync descriptions without changing GUIDs.\n" +
+                    "• By Name — matches by Exact Name (99–100%), Core Match stripping prefixes and group numbers (95%, e.g. ORG_01_Floor ↔ STD_08_Floor), and FuzzySharp similarity (55–93%).\n" +
+                    "• All (GUID + Name) — runs GUID matching first, then name/fuzzy matching on remaining parameters.\n\n" +
+                    "Parameters that already match the Shared Parameter File are skipped automatically. Matches ≥85% are checked by default."),
                 ["SelectAll"] = (
                     "Select All",
                     "Checks all currently suggested matches in the preview list (including lower-confidence fuzzy matches) so they will all be applied when you click Apply Selected."),
@@ -54,7 +53,11 @@ namespace RvtParamSwapper.App.UI
         private readonly bool _overwriteEmptyDescriptions;
         private readonly ObservableCollection<AutoMatchRowViewModel> _items = new ObservableCollection<AutoMatchRowViewModel>();
         private readonly ICollectionView _itemsView;
+        private AutoMatchMode _currentMode;
+        private int _lastSkippedAlreadyMatching;
+        private int _lastSkippedTypeMismatch;
         private bool _isSuppressingNotifications;
+        private bool _isSuppressingModeSelection;
 
         public List<AutoMatchSuggestion> SelectedSuggestions { get; private set; } = new List<AutoMatchSuggestion>();
 
@@ -64,7 +67,8 @@ namespace RvtParamSwapper.App.UI
             IReadOnlyCollection<string> alreadyAssignedProjectGuids,
             IReadOnlyCollection<string> alreadyClaimedFopGuids,
             bool updateDescriptions = true,
-            bool overwriteEmptyDescriptions = false)
+            bool overwriteEmptyDescriptions = false,
+            AutoMatchMode initialMode = AutoMatchMode.All)
         {
             InitializeComponent();
             _projectParams = projectParams ?? throw new ArgumentNullException(nameof(projectParams));
@@ -73,12 +77,74 @@ namespace RvtParamSwapper.App.UI
             _alreadyClaimedFopGuids = alreadyClaimedFopGuids ?? Array.Empty<string>();
             _updateDescriptions = updateDescriptions;
             _overwriteEmptyDescriptions = overwriteEmptyDescriptions;
+            _currentMode = initialMode;
 
             _itemsView = CollectionViewSource.GetDefaultView(_items);
             _itemsView.Filter = FilterRow;
             GridSuggestions.ItemsSource = _itemsView;
 
-            LoadSuggestions(minFuzzyScore: 55);
+            _isSuppressingModeSelection = true;
+            try
+            {
+                CmbMatchMode.SelectedIndex = initialMode switch
+                {
+                    AutoMatchMode.ByName => 0,
+                    AutoMatchMode.ByGuid => 1,
+                    _ => 2
+                };
+            }
+            finally
+            {
+                _isSuppressingModeSelection = false;
+            }
+
+            ApplyModeUiState();
+            LoadSuggestions(GetSelectedMinScore());
+        }
+
+        private void ApplyModeUiState()
+        {
+            bool isByGuid = _currentMode == AutoMatchMode.ByGuid;
+            CmbMinScore.IsEnabled = !isByGuid;
+            CmbMinScore.Opacity = isByGuid ? 0.5 : 1.0;
+            LblMinScore.Opacity = isByGuid ? 0.5 : 1.0;
+
+            if (isByGuid &&
+                CmbFilter.SelectedItem is ComboBoxItem filterItem &&
+                string.Equals(filterItem.Tag as string, "Fuzzy", StringComparison.Ordinal))
+            {
+                CmbFilter.SelectedIndex = 0;
+            }
+
+            switch (_currentMode)
+            {
+                case AutoMatchMode.ByGuid:
+                    Title = "Auto-Match Preview — By GUID";
+                    TxtHeaderTitle.Text = "Auto-Match Candidates Preview — By GUID";
+                    TxtHeaderSubtitle.Text = "Matches strictly by existing GUID to rename parameters or sync descriptions without changing GUIDs. Parameters already matching the file are skipped.";
+                    break;
+                case AutoMatchMode.ByName:
+                    Title = "Auto-Match Preview — By Name";
+                    TxtHeaderTitle.Text = "Auto-Match Candidates Preview — By Name";
+                    TxtHeaderSubtitle.Text = "Matches parameters by exact name, prefix/group core normalization (e.g. ORG_01_Floor ↔ STD_08_Floor), and fuzzy similarity. Only checked rows will be applied.";
+                    break;
+                default:
+                    Title = "Auto-Match Preview — Review Proposed Matches";
+                    TxtHeaderTitle.Text = "Auto-Match Candidates Preview";
+                    TxtHeaderSubtitle.Text = "Review proposed matches found by GUID, exact name, prefix/group core normalization (e.g. ORG_01_Floor ↔ STD_08_Floor), and fuzzy similarity. Only checked rows will be applied.";
+                    break;
+            }
+        }
+
+        private int GetSelectedMinScore()
+        {
+            if (CmbMinScore.SelectedItem is ComboBoxItem item &&
+                item.Tag is string tagStr &&
+                int.TryParse(tagStr, out int minScore))
+            {
+                return minScore;
+            }
+            return 55;
         }
 
         private void LoadSuggestions(int minFuzzyScore)
@@ -87,16 +153,20 @@ namespace RvtParamSwapper.App.UI
             try
             {
                 _items.Clear();
-                var raw = MappingValidator.SuggestMatches(
+                var result = MappingValidator.SuggestMatchesDetailed(
                     _projectParams,
                     _fopDoc,
                     _alreadyAssignedProjectGuids,
                     _alreadyClaimedFopGuids,
                     minFuzzyScore,
                     _updateDescriptions,
-                    _overwriteEmptyDescriptions);
+                    _overwriteEmptyDescriptions,
+                    _currentMode);
 
-                foreach (var s in raw)
+                _lastSkippedAlreadyMatching = result.SkippedAlreadyMatchingCount;
+                _lastSkippedTypeMismatch = result.SkippedTypeMismatchCount;
+
+                foreach (var s in result.Suggestions)
                 {
                     _items.Add(new AutoMatchRowViewModel(s, OnRowCheckedChanged));
                 }
@@ -125,8 +195,43 @@ namespace RvtParamSwapper.App.UI
             int checkedCount = _items.Count(i => i.IsSelected);
             int highCount = _items.Count(i => i.Suggestion.Score >= 85);
 
-            TxtSummary.Text =
-                $"Found: {total} candidate(s) ({highCount} high confidence ≥85%)   |   Checked to apply: {checkedCount}";
+            if (_currentMode == AutoMatchMode.ByGuid)
+            {
+                if (total == 0)
+                {
+                    string baseMsg = _lastSkippedAlreadyMatching > 0
+                        ? $"No differences found by GUID ({_lastSkippedAlreadyMatching} already match file)"
+                        : "No matching GUIDs found in Shared Parameter File";
+                    if (_lastSkippedTypeMismatch > 0)
+                    {
+                        baseMsg += $" | {_lastSkippedTypeMismatch} type mismatch blocked";
+                    }
+                    TxtSummary.Text = baseMsg;
+                }
+                else
+                {
+                    string msg = $"Found: {total} GUID match(es) | Checked: {checkedCount}";
+                    if (_lastSkippedAlreadyMatching > 0)
+                    {
+                        msg += $" | Up to date (skipped): {_lastSkippedAlreadyMatching}";
+                    }
+                    if (_lastSkippedTypeMismatch > 0)
+                    {
+                        msg += $" | Type mismatch (blocked): {_lastSkippedTypeMismatch}";
+                    }
+                    TxtSummary.Text = msg;
+                }
+            }
+            else
+            {
+                string msg = $"Found: {total} candidate(s) ({highCount} high confidence ≥85%) | Checked to apply: {checkedCount}";
+                if (_lastSkippedAlreadyMatching > 0)
+                {
+                    msg += $" | Up to date (skipped): {_lastSkippedAlreadyMatching}";
+                }
+                TxtSummary.Text = msg;
+            }
+
             BtnApply.Content = $"Apply Selected ({checkedCount})";
             BtnApply.IsEnabled = checkedCount > 0;
         }
@@ -158,7 +263,9 @@ namespace RvtParamSwapper.App.UI
             }
 
             return row.Suggestion.ProjectParam.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   row.Suggestion.ProjectParam.Guid.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
                    row.Suggestion.TargetFop.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   row.Suggestion.TargetFop.Guid.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0 ||
                    row.Suggestion.MatchMethodLabel.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
@@ -211,6 +318,25 @@ namespace RvtParamSwapper.App.UI
                 _isSuppressingNotifications = false;
             }
             UpdateSummary();
+        }
+
+        private void CmbMatchMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _isSuppressingModeSelection)
+            {
+                return;
+            }
+            if (CmbMatchMode.SelectedItem is ComboBoxItem item && item.Tag is string tagStr)
+            {
+                _currentMode = tagStr switch
+                {
+                    "ByName" => AutoMatchMode.ByName,
+                    "ByGuid" => AutoMatchMode.ByGuid,
+                    _ => AutoMatchMode.All
+                };
+                ApplyModeUiState();
+                LoadSuggestions(GetSelectedMinScore());
+            }
         }
 
         private void CmbMinScore_SelectionChanged(object sender, SelectionChangedEventArgs e)

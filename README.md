@@ -19,15 +19,26 @@ Standalone, zero-install Windows desktop tool for batch-replacing **Shared Param
 - **Single-File Portable (`RvtParamSwapper.exe`):** All managed dependencies are embedded inside a single `.NET Framework 4.8` (`win-x64`) executable. Runs out-of-the-box on Windows 10/11.
 - **No Revit Required (Revit 2020–2027 + 2028+ Calibration):** Reads and patches OLE2 (`ole32.dll` `StgOpenStorageEx` with full container compaction), compressed streams (`gzip`/`zlib`), `CRCIO` ECC blocks, and `ElementEnvelope` records (`32-bit` in 2020–2023, `64-bit` in 2024+) with `Adler-32` checksums offline. Newer releases (`2028+`) can be calibrated directly from the desktop app using a closed model and its Shared Parameter File (`.txt`).
 - **Projects, Templates & Families:** Supports `.rvt`, `.rte`, and `.rfa` files (including `FamilyManager` `ownerEid` parameter prefixes in families).
-- **Multi-Model Aggregation & Fuzzy Auto-Match:** Drop multiple files or folders at once (Revit `*.0001.*` backups are skipped automatically) and auto-match parameters against a target **Shared Parameter File (`.txt`)** using `FuzzySharp`.
-- **Automatic Secondary Caches & Tooltip Sync:** Automatically updates Schedule column headers (including **combined schedule parameters** with strict `ElementId`-level homonym protection), Tag label preview text/RTF, and parameter `DESCRIPTION` tooltips from the target Shared Parameter File.
+- **Multi-Model Aggregation & Auto-Match Modes (`Auto-Match ▾`):** Drop multiple files or folders at once (Revit `*.0001.*` backups are skipped automatically) and auto-match parameters against a target **Shared Parameter File (`.txt`)** using **`By Name...`** (exact/prefix-normalized/`FuzzySharp` migration) or **`By GUID...`** (strict rename & `DESCRIPTION` sync while preserving GUIDs and skipping already up-to-date parameters).
+- **Automatic Secondary Caches & Tooltip Sync:** Automatically updates Schedule column headers (including **combined schedule parameters** with strict `ElementId`-level homonym protection), Tag label preview text/RTF, and parameter `DESCRIPTION` tooltips from the target Shared Parameter File (treated as the single source of truth).
 - **Strict Type Guard:** Blocks incompatible `DATATYPE` swaps and `2 -> 1` many-to-one GUID collisions before any file is written.
+
+---
+
+## Typical Scenarios
+
+| Scenario | What Changes | Auto-Match Mode | Typical Use Case |
+| :--- | :--- | :--- | :--- |
+| **Rename & Standardize Names** | Name *(GUID kept)* | **By GUID** | Fix typos, unify casing or company prefixes, or translate parameter names across models and families without breaking bindings or losing values. |
+| **Sync Parameter Descriptions** | Description *(GUID & Name kept)* | **By GUID** | Bulk-populate or refresh missing/outdated `DESCRIPTION` tooltips across projects, templates, and family libraries from the target Shared Parameter File. |
+| **Corporate Standard Migration** | GUID + Name + Description | **By Name** or manual | Migrate legacy or third-party `.rvt`, `.rte`, and `.rfa` files onto a unified corporate Shared Parameter File while preserving values, schedules, and tags. |
+| **GUID-Only Swap** | GUID *(Name kept)* | **By Name** | Consolidate duplicate homonym parameters with conflicting GUIDs across families, detach from third-party GUIDs without rewriting name-dependent scripts/formulas/filters, or relink legacy files to a recreated Shared Parameter File. |
 
 ---
 
 ## Quick Start (End Users)
 
-1. Download `RvtParamSwapper_v1.0.0_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
+1. Download `RvtParamSwapper_v1.0.1_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
 2. Launch `RvtParamSwapper.exe`.
 
 > [!WARNING]
@@ -35,7 +46,7 @@ Standalone, zero-install Windows desktop tool for batch-replacing **Shared Param
 
 3. Follow the single-screen **1 -> 2 -> 3** workflow:
    - **1. Models & Target Shared Parameter File:** Drag & drop closed `.rvt` / `.rte` / `.rfa` files (or a folder) and verify your target **Shared Parameter File (`.txt`)** (auto-detected from `Revit.ini` if present).
-   - **2. Parameter Mapping:** Click **Auto-Match...** or assign target parameters manually. Rows where GUID and Name already match the Shared Parameter File still support seamless `DESCRIPTION` tooltip synchronization. You can also import/export mappings as JSON or CSV.
+   - **2. Parameter Mapping:** Click **`Auto-Match ▾`** and select **`By Name...`** (to migrate onto a new Shared Parameter File) or **`By GUID...`** (to rename or sync descriptions without changing GUIDs — already up-to-date parameters are skipped automatically), or assign target parameters manually. Your Shared Parameter File acts as the single source of truth for names and `DESCRIPTION` tooltips. You can also import/export mappings as JSON or CSV.
    - **3. Output & Run:** Choose the output directory (default: `<Documents>\RvtParamSwapper_Output`). By default, the Shared Parameter File is treated as the single source of truth (empty descriptions in `.txt` clear existing tooltips in the model); check *Keep existing description if empty in Shared Parameter File* if you want to preserve them. Click **Patch Copies**.
 4. **Revit Audit Gate (Recommended):** Open the patched copies in Autodesk Revit using **File -> Open -> Audit** (and **Detach from Central** for workshared models, then **File -> Save As -> Project** — never overwrite an active Central Model in Windows Explorer) to confirm zero warnings.
 
@@ -45,7 +56,7 @@ Standalone, zero-install Windows desktop tool for batch-replacing **Shared Param
 
 The desktop application (`RvtParamSwapper.App`) is organized as a single-screen 3-step workspace:
 1. **Top Panel (`1. Models & Target Shared Parameter File`):** Drag-and-drop file/folder loader, file list with workshared indicator, and target Shared Parameter File (`.txt`) selector.
-2. **Center Grid (`2. Parameter Mapping`):** Parameter mapping table with quick filters (`All`, `Ready`, `Unassigned`, `Matched`, `Issues`), `Auto-Match...`, and JSON/CSV import/export.
+2. **Center Grid (`2. Parameter Mapping`):** Parameter mapping table with quick filters (`All`, `Ready`, `Unassigned`, `Matched`, `Issues`), **`Auto-Match ▾`** (`By Name...` / `By GUID...`, with mode switching, GUID search, and skipped-identical counters inside the preview dialog), and JSON/CSV import/export.
 3. **Bottom Bar (`3. Output & Run`):** Output folder picker, *Keep existing description if empty in Shared Parameter File* toggle, real-time progress bar, `Patch N Copies` action button, and `PatchSummaryWindow` report.
 
 ---
@@ -68,7 +79,7 @@ The desktop application (`RvtParamSwapper.App`) is organized as a single-screen 
 
 ### Build & Package Portable Release
 ```powershell
-# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.0_win-x64.zip
+# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.1_win-x64.zip
 powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 ```
 

@@ -6,12 +6,12 @@
     2. Runs full xUnit test suite (`dotnet test dotnet/RvtParamSwapper.sln -c Release`).
     3. Builds RvtParamSwapper.App (net48, single-file standalone).
     4. Stages clean single-file portable directory `dist/RvtParamSwapper/` (RvtParamSwapper.exe, README.txt, README_RU.txt — all dependencies embedded; CLI excluded from end-user release).
-    5. Creates `dist/RvtParamSwapper_v1.0.0_win-x64.zip` and prints size + SHA-256.
+    5. Creates `dist/RvtParamSwapper_v1.0.1_win-x64.zip` and prints size + SHA-256.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.0.1",
     [switch]$SkipTests
 )
 
@@ -45,8 +45,15 @@ $appCsproj = Join-Path $repoRoot "dotnet\RvtParamSwapper.App\RvtParamSwapper.App
 $dotnet = Resolve-DotNetSdk
 Write-Host "Using dotnet SDK: $dotnet" -ForegroundColor Cyan
 
+Write-Host "`n[1/4] Building RvtParamSwapper.App (net48, Release, single-file)..." -ForegroundColor Cyan
+& $dotnet build $appCsproj -c Release -f net48
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "RvtParamSwapper.App build failed."
+    exit 1
+}
+
 if (-not $SkipTests) {
-    Write-Host "`n[1/4] Running xUnit test suite (Release, net48 + net8.0)..." -ForegroundColor Cyan
+    Write-Host "`n[2/4] Running xUnit test suite (Release, net48 + net8.0)..." -ForegroundColor Cyan
     & $dotnet test $slnPath -c Release
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Tests failed with exit code $LASTEXITCODE. Aborting release build."
@@ -54,14 +61,7 @@ if (-not $SkipTests) {
     }
 }
 else {
-    Write-Host "`n[1/4] Skipping tests (-SkipTests specified)..." -ForegroundColor Yellow
-}
-
-Write-Host "`n[2/4] Building RvtParamSwapper.App (net48, Release, single-file)..." -ForegroundColor Cyan
-& $dotnet build $appCsproj -c Release -f net48
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "RvtParamSwapper.App build failed."
-    exit 1
+    Write-Host "`n[2/4] Skipping tests (-SkipTests specified)..." -ForegroundColor Yellow
 }
 
 Write-Host "`n[3/4] Staging portable package in dist/RvtParamSwapper/..." -ForegroundColor Cyan
@@ -99,7 +99,10 @@ QUICK START (SINGLE-SCREEN 1 -> 2 -> 3 WORKFLOW):
      Shared Parameter File (.txt).
    - Verify your Target Shared Parameter File (.txt).
 3. Block 2 (Parameter Mapping):
-   - Click 'Auto-Match...' or select target parameters manually.
+   - Click 'Auto-Match ▾' and choose 'By Name...' (for migrating onto a new
+     Shared Parameter File) or 'By GUID...' (for renaming parameters or
+     syncing descriptions without changing GUIDs; already up-to-date
+     parameters are skipped automatically), or select target parameters manually.
    - Seamless Update Description: rows where GUID & Name already match your
      Shared Parameter File still update parameter tooltips automatically.
 4. Block 3 (Output & Run):
@@ -142,7 +145,10 @@ $readmeRuContent = @"
      перетащите Файл общих параметров (ФОП, .txt).
    - Проверьте путь к целевому ФОП (.txt).
 3. Блок 2 (Таблица сопоставления):
-   - Нажмите 'Auto-Match...' или выберите целевые параметры вручную.
+   - Нажмите 'Auto-Match ▾' и выберите 'By Name...' (для переезда на новый ФОП)
+     или 'By GUID...' (для переименования и синхронизации описаний без смены
+     GUID; уже актуальные параметры пропускаются автоматически), либо выберите
+     целевые параметры вручную.
    - Строки, где GUID и имя уже совпадают с ФОП, автоматически обновляют
      описание (DESCRIPTION) при его отличии.
 4. Блок 3 (Папка вывода и запуск):

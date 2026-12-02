@@ -14,27 +14,31 @@ namespace RvtParamSwapper.Tests
             string fopDataType,
             string storageType,
             string dataCategory = "",
-            long elementId = 100) => new ProjectSharedParameter
+            long elementId = 100,
+            string description = "") => new ProjectSharedParameter
             {
                 ElementId = elementId,
                 Guid = guid,
                 Name = name,
                 FopDataType = fopDataType,
                 StorageType = storageType,
-                DataCategory = dataCategory
+                DataCategory = dataCategory,
+                Description = description
             };
 
         private static FopParameter MakeFopParam(
             string guid,
             string name,
             string dataType,
-            string dataCategory = "") => new FopParameter
+            string dataCategory = "",
+            string description = "") => new FopParameter
             {
                 Guid = guid,
                 Name = name,
                 DataType = dataType,
                 DataCategory = dataCategory,
-                StorageType = FopDataTypeCatalog.ResolveFopStorageType(dataType)
+                StorageType = FopDataTypeCatalog.ResolveFopStorageType(dataType),
+                Description = description
             };
 
         [Theory]
@@ -233,6 +237,128 @@ namespace RvtParamSwapper.Tests
             Assert.Equal(gPending, suggestions[0].ProjectParam.Guid);
             Assert.Equal(fInst, suggestions[0].TargetFop.Guid);
             Assert.Equal(95, suggestions[0].Score);
+        }
+
+        [Fact]
+        public void SuggestMatchesDetailedByGuidMatchesOnlySameGuidAndSkipsIdentical()
+        {
+            const string gRename = "11111111-1111-1111-1111-111111111111";
+            const string gDescDiff = "22222222-2222-2222-2222-222222222222";
+            const string gIdentical = "33333333-3333-3333-3333-333333333333";
+            const string gEmptyDescInFop = "44444444-4444-4444-4444-444444444444";
+            const string gTypeMismatch = "55555555-5555-5555-5555-555555555555";
+            const string gSameNameOtherGuidProj = "66666666-6666-6666-6666-666666666666";
+            const string gSameNameOtherGuidFop = "77777777-7777-7777-7777-777777777777";
+
+            var projectParams = new List<ProjectSharedParameter>
+            {
+                MakeProjectParam(gRename, "OldTypo_Name", "TEXT", "String", elementId: 1, description: "Desc 1"),
+                MakeProjectParam(gDescDiff, "Param_DescSync", "TEXT", "String", elementId: 2, description: "Old tooltip"),
+                MakeProjectParam(gIdentical, "Param_UpToDate", "TEXT", "String", elementId: 3, description: "Same tooltip"),
+                MakeProjectParam(gEmptyDescInFop, "Param_EmptyFopDesc", "TEXT", "String", elementId: 4, description: "Model tooltip"),
+                MakeProjectParam(gTypeMismatch, "Param_TypeConflict", "TEXT", "String", elementId: 5),
+                MakeProjectParam(gSameNameOtherGuidProj, "ExactHomonym_NoGuidMatch", "TEXT", "String", elementId: 6)
+            };
+
+            var fopDoc = new FopDocument();
+            fopDoc.Parameters.Add(MakeFopParam(gRename, "Fixed_Name", "TEXT", description: "Desc 1"));
+            fopDoc.Parameters.Add(MakeFopParam(gDescDiff, "Param_DescSync", "TEXT", description: "New tooltip"));
+            fopDoc.Parameters.Add(MakeFopParam(gIdentical, "Param_UpToDate", "TEXT", description: "Same tooltip"));
+            fopDoc.Parameters.Add(MakeFopParam(gEmptyDescInFop, "Param_EmptyFopDesc", "TEXT", description: ""));
+            fopDoc.Parameters.Add(MakeFopParam(gTypeMismatch, "Param_TypeConflict", "LENGTH"));
+            fopDoc.Parameters.Add(MakeFopParam(gSameNameOtherGuidFop, "ExactHomonym_NoGuidMatch", "TEXT"));
+            foreach (var fp in fopDoc.Parameters)
+            {
+                fopDoc.ByGuid[fp.Guid] = fp;
+            }
+
+            // Case A: overwriteEmptyDescriptions = true (UI default)
+            var resOverwrite = MappingValidator.SuggestMatchesDetailed(
+                projectParams,
+                fopDoc,
+                updateDescriptions: true,
+                overwriteEmptyDescriptions: true,
+                mode: AutoMatchMode.ByGuid);
+
+            Assert.Equal(3, resOverwrite.Suggestions.Count);
+            Assert.Equal(1, resOverwrite.SkippedAlreadyMatchingCount);
+            Assert.Equal(1, resOverwrite.SkippedTypeMismatchCount);
+
+            var s1 = resOverwrite.Suggestions.Single(s => s.ProjectParam.Guid == gRename);
+            Assert.Equal(AutoMatchKind.GuidMatch, s1.MatchKind);
+            Assert.Equal(100, s1.Score);
+            Assert.Equal("Rename Only", s1.ScenarioLabel);
+
+            var s2 = resOverwrite.Suggestions.Single(s => s.ProjectParam.Guid == gDescDiff);
+            Assert.Equal(AutoMatchKind.GuidMatch, s2.MatchKind);
+            Assert.Equal("Update Description", s2.ScenarioLabel);
+
+            var s4 = resOverwrite.Suggestions.Single(s => s.ProjectParam.Guid == gEmptyDescInFop);
+            Assert.Equal(AutoMatchKind.GuidMatch, s4.MatchKind);
+            Assert.Equal("Update Description", s4.ScenarioLabel);
+
+            Assert.DoesNotContain(resOverwrite.Suggestions, s => s.ProjectParam.Guid == gIdentical);
+            Assert.DoesNotContain(resOverwrite.Suggestions, s => s.ProjectParam.Guid == gTypeMismatch);
+            Assert.DoesNotContain(resOverwrite.Suggestions, s => s.ProjectParam.Guid == gSameNameOtherGuidProj);
+
+            // Case B: overwriteEmptyDescriptions = false (preserve existing description when FOP is empty)
+            var resKeep = MappingValidator.SuggestMatchesDetailed(
+                projectParams,
+                fopDoc,
+                updateDescriptions: true,
+                overwriteEmptyDescriptions: false,
+                mode: AutoMatchMode.ByGuid);
+
+            Assert.Equal(2, resKeep.Suggestions.Count);
+            Assert.Equal(2, resKeep.SkippedAlreadyMatchingCount);
+            Assert.Equal(1, resKeep.SkippedTypeMismatchCount);
+            Assert.DoesNotContain(resKeep.Suggestions, s => s.ProjectParam.Guid == gEmptyDescInFop);
+        }
+
+        [Fact]
+        public void SuggestMatchesDetailedByNameExcludesGuidOnlyMatchesAndSkipsAlreadyMatching()
+        {
+            const string gGuidOnly = "11111111-aaaa-1111-1111-111111111111";
+            const string gSwapProj = "22222222-aaaa-2222-2222-222222222222";
+            const string gSwapFop = "bbbbbbbb-2222-2222-2222-222222222222";
+            const string gAlready = "33333333-aaaa-3333-3333-333333333333";
+
+            var projectParams = new List<ProjectSharedParameter>
+            {
+                MakeProjectParam(gGuidOnly, "OldTypo_X", "TEXT", "String", elementId: 1),
+                MakeProjectParam(gSwapProj, "Corp_Width", "LENGTH", "Double", elementId: 2),
+                MakeProjectParam(gAlready, "Corp_ExactSame", "TEXT", "String", elementId: 3, description: "Identical")
+            };
+
+            var fopDoc = new FopDocument();
+            fopDoc.Parameters.Add(MakeFopParam(gGuidOnly, "CompletelyDifferentName_Y", "TEXT"));
+            fopDoc.Parameters.Add(MakeFopParam(gSwapFop, "Corp_Width", "LENGTH"));
+            fopDoc.Parameters.Add(MakeFopParam(gAlready, "Corp_ExactSame", "TEXT", description: "Identical"));
+            foreach (var fp in fopDoc.Parameters)
+            {
+                fopDoc.ByGuid[fp.Guid] = fp;
+            }
+
+            var res = MappingValidator.SuggestMatchesDetailed(
+                projectParams,
+                fopDoc,
+                minFuzzyScore: 55,
+                updateDescriptions: true,
+                overwriteEmptyDescriptions: true,
+                mode: AutoMatchMode.ByName);
+
+            Assert.Single(res.Suggestions);
+            Assert.Equal(1, res.SkippedAlreadyMatchingCount);
+            Assert.Equal(0, res.SkippedTypeMismatchCount);
+
+            var match = res.Suggestions[0];
+            Assert.Equal(gSwapProj, match.ProjectParam.Guid);
+            Assert.Equal(gSwapFop, match.TargetFop.Guid);
+            Assert.Equal(AutoMatchKind.ExactName, match.MatchKind);
+            Assert.Equal("GUID Swap", match.ScenarioLabel);
+
+            Assert.DoesNotContain(res.Suggestions, s => s.ProjectParam.Guid == gGuidOnly);
+            Assert.DoesNotContain(res.Suggestions, s => s.ProjectParam.Guid == gAlready);
         }
     }
 }

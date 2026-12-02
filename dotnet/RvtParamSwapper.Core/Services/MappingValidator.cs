@@ -26,6 +26,20 @@ namespace RvtParamSwapper.Core.Services
         FuzzyMatch
     }
 
+    public enum AutoMatchMode
+    {
+        All,
+        ByName,
+        ByGuid
+    }
+
+    public sealed class AutoMatchResult
+    {
+        public List<AutoMatchSuggestion> Suggestions { get; } = new List<AutoMatchSuggestion>();
+        public int SkippedAlreadyMatchingCount { get; set; }
+        public int SkippedTypeMismatchCount { get; set; }
+    }
+
     public sealed class AutoMatchSuggestion
     {
         public ProjectSharedParameter ProjectParam { get; set; } = new ProjectSharedParameter();
@@ -429,17 +443,54 @@ namespace RvtParamSwapper.Core.Services
             IReadOnlyCollection<string>? alreadyClaimedFopGuids = null,
             int minFuzzyScore = 55,
             bool updateDescriptions = true,
-            bool overwriteEmptyDescriptions = false)
+            bool overwriteEmptyDescriptions = false,
+            AutoMatchMode mode = AutoMatchMode.All)
+        {
+            return SuggestMatchesDetailed(
+                projectParams,
+                fopDoc,
+                alreadyAssignedProjectGuids,
+                alreadyClaimedFopGuids,
+                minFuzzyScore,
+                updateDescriptions,
+                overwriteEmptyDescriptions,
+                mode).Suggestions;
+        }
+
+        /// <summary>
+        /// Generate ranked 1-to-1 candidate matches along with counters of already-matching
+        /// and type-mismatched parameters skipped for the requested <see cref="AutoMatchMode"/>.
+        /// </summary>
+        public static AutoMatchResult SuggestMatchesDetailed(
+            IReadOnlyList<ProjectSharedParameter> projectParams,
+            FopDocument fopDoc,
+            IReadOnlyCollection<string>? alreadyAssignedProjectGuids = null,
+            IReadOnlyCollection<string>? alreadyClaimedFopGuids = null,
+            int minFuzzyScore = 55,
+            bool updateDescriptions = true,
+            bool overwriteEmptyDescriptions = false,
+            AutoMatchMode mode = AutoMatchMode.All)
         {
             if (projectParams == null) throw new ArgumentNullException(nameof(projectParams));
             if (fopDoc == null) throw new ArgumentNullException(nameof(fopDoc));
 
-            var skipProjectGuids = new HashSet<string>(
-                alreadyAssignedProjectGuids ?? Array.Empty<string>(),
-                StringComparer.Ordinal);
-            var claimedFopGuids = new HashSet<string>(
-                alreadyClaimedFopGuids ?? Array.Empty<string>(),
-                StringComparer.Ordinal);
+            var skipProjectGuids = new HashSet<string>(StringComparer.Ordinal);
+            if (alreadyAssignedProjectGuids != null)
+            {
+                foreach (var raw in alreadyAssignedProjectGuids)
+                {
+                    skipProjectGuids.Add(GuidNormalizer.TryNormalize(raw, out var norm) ? norm : raw);
+                }
+            }
+
+            var claimedFopGuids = new HashSet<string>(StringComparer.Ordinal);
+            if (alreadyClaimedFopGuids != null)
+            {
+                foreach (var raw in alreadyClaimedFopGuids)
+                {
+                    claimedFopGuids.Add(GuidNormalizer.TryNormalize(raw, out var norm) ? norm : raw);
+                }
+            }
 
             var projectByGuid = new Dictionary<string, ProjectSharedParameter>(StringComparer.Ordinal);
             foreach (var p in projectParams)
@@ -450,13 +501,13 @@ namespace RvtParamSwapper.Core.Services
                 }
             }
 
-            bool CanUseCandidate(ProjectSharedParameter proj, string projGuid, FopParameter fop)
+            bool CanUseCandidate(ProjectSharedParameter proj, string projGuid, FopParameter fop, string fopGuid)
             {
                 if (proj.HasCrossFileConflict)
                 {
                     return false;
                 }
-                if (claimedFopGuids.Contains(fop.Guid))
+                if (claimedFopGuids.Contains(fopGuid))
                 {
                     return false;
                 }
@@ -464,38 +515,57 @@ namespace RvtParamSwapper.Core.Services
                 {
                     return false;
                 }
-                if (!string.Equals(fop.Guid, projGuid, StringComparison.Ordinal) &&
-                    projectByGuid.ContainsKey(fop.Guid))
+                if (!string.Equals(fopGuid, projGuid, StringComparison.Ordinal) &&
+                    projectByGuid.ContainsKey(fopGuid))
                 {
                     return false;
                 }
                 return true;
             }
 
-            var suggestions = new List<AutoMatchSuggestion>();
+            var result = new AutoMatchResult();
             var matchedProjectGuids = new HashSet<string>(StringComparer.Ordinal);
 
             // Pass 1: GUID matches (100% deterministic: RenameOnly or UpdateDescriptionOnly; skip AlreadyMatchesFop)
-            foreach (var proj in projectParams)
+            if (mode == AutoMatchMode.All || mode == AutoMatchMode.ByGuid)
             {
-                if (!GuidNormalizer.TryNormalize(proj.Guid, out var projGuid) ||
-                    skipProjectGuids.Contains(projGuid))
+                foreach (var proj in projectParams)
                 {
-                    continue;
-                }
-
-                if (fopDoc.ByGuid.TryGetValue(projGuid, out var fop) && CanUseCandidate(proj, projGuid, fop))
-                {
-                    var eval = EvaluateAssignment(proj, fop, projectByGuid, null, updateDescriptions, overwriteEmptyDescriptions);
-                    matchedProjectGuids.Add(projGuid);
-                    claimedFopGuids.Add(fop.Guid);
-
-                    if (eval.Scenario == MappingScenario.AlreadyMatchesFop)
+                    if (proj.HasCrossFileConflict ||
+                        !GuidNormalizer.TryNormalize(proj.Guid, out var projGuid) ||
+                        skipProjectGuids.Contains(projGuid))
                     {
                         continue;
                     }
 
-                    suggestions.Add(new AutoMatchSuggestion
+                    if (!fopDoc.ByGuid.TryGetValue(projGuid, out var fop))
+                    {
+                        continue;
+                    }
+
+                    string fopGuid = GuidNormalizer.TryNormalize(fop.Guid, out var fg) ? fg : fop.Guid;
+                    if (claimedFopGuids.Contains(fopGuid))
+                    {
+                        continue;
+                    }
+
+                    if (!IsTypeCompatible(proj, fop, out _))
+                    {
+                        result.SkippedTypeMismatchCount++;
+                        continue;
+                    }
+
+                    var eval = EvaluateAssignment(proj, fop, projectByGuid, null, updateDescriptions, overwriteEmptyDescriptions);
+                    matchedProjectGuids.Add(projGuid);
+                    claimedFopGuids.Add(fopGuid);
+
+                    if (eval.Scenario == MappingScenario.AlreadyMatchesFop)
+                    {
+                        result.SkippedAlreadyMatchingCount++;
+                        continue;
+                    }
+
+                    result.Suggestions.Add(new AutoMatchSuggestion
                     {
                         ProjectParam = proj,
                         TargetFop = fop,
@@ -510,64 +580,79 @@ namespace RvtParamSwapper.Core.Services
             }
 
             // Pass 2+: Evaluate all remaining compatible pairs (Exact, Normalized Core, FuzzySharp)
-            var scoredPairs = new List<(ProjectSharedParameter Proj, string ProjGuid, FopParameter Fop, AutoMatchKind Kind, int Score, string MethodLabel)>();
-
-            foreach (var proj in projectParams)
+            if (mode == AutoMatchMode.All || mode == AutoMatchMode.ByName)
             {
-                if (!GuidNormalizer.TryNormalize(proj.Guid, out var projGuid) ||
-                    skipProjectGuids.Contains(projGuid) ||
-                    matchedProjectGuids.Contains(projGuid))
-                {
-                    continue;
-                }
+                var scoredPairs = new List<(ProjectSharedParameter Proj, string ProjGuid, FopParameter Fop, string FopGuid, AutoMatchKind Kind, int Score, string MethodLabel)>();
 
-                foreach (var fop in fopDoc.Parameters)
+                foreach (var proj in projectParams)
                 {
-                    if (!CanUseCandidate(proj, projGuid, fop))
+                    if (proj.HasCrossFileConflict ||
+                        !GuidNormalizer.TryNormalize(proj.Guid, out var projGuid) ||
+                        skipProjectGuids.Contains(projGuid) ||
+                        matchedProjectGuids.Contains(projGuid))
                     {
                         continue;
                     }
 
-                    var (kind, score, label) = ScoreNameMatch(proj.Name, fop.Name);
-                    if (score >= minFuzzyScore)
+                    foreach (var fop in fopDoc.Parameters)
                     {
-                        scoredPairs.Add((proj, projGuid, fop, kind, score, label));
+                        string fopGuid = GuidNormalizer.TryNormalize(fop.Guid, out var fg) ? fg : fop.Guid;
+                        if (!CanUseCandidate(proj, projGuid, fop, fopGuid))
+                        {
+                            continue;
+                        }
+
+                        var (kind, score, label) = ScoreNameMatch(proj.Name, fop.Name);
+                        if (score >= minFuzzyScore)
+                        {
+                            scoredPairs.Add((proj, projGuid, fop, fopGuid, kind, score, label));
+                        }
                     }
                 }
-            }
 
-            // Greedy 1-to-1 assignment by highest score, then deterministic name tie-breaking
-            foreach (var pair in scoredPairs
-                .OrderByDescending(p => p.Score)
-                .ThenBy(p => p.Kind)
-                .ThenBy(p => p.Proj.Name, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(p => p.Fop.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                if (matchedProjectGuids.Contains(pair.ProjGuid) || claimedFopGuids.Contains(pair.Fop.Guid))
+                // Greedy 1-to-1 assignment by highest score, then deterministic name tie-breaking
+                foreach (var pair in scoredPairs
+                    .OrderByDescending(p => p.Score)
+                    .ThenBy(p => p.Kind)
+                    .ThenBy(p => p.Proj.Name, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(p => p.Fop.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    continue;
+                    if (matchedProjectGuids.Contains(pair.ProjGuid) || claimedFopGuids.Contains(pair.FopGuid))
+                    {
+                        continue;
+                    }
+
+                    matchedProjectGuids.Add(pair.ProjGuid);
+                    claimedFopGuids.Add(pair.FopGuid);
+
+                    var eval = EvaluateAssignment(pair.Proj, pair.Fop, projectByGuid, null, updateDescriptions, overwriteEmptyDescriptions);
+                    if (eval.Scenario == MappingScenario.AlreadyMatchesFop)
+                    {
+                        result.SkippedAlreadyMatchingCount++;
+                        continue;
+                    }
+
+                    result.Suggestions.Add(new AutoMatchSuggestion
+                    {
+                        ProjectParam = pair.Proj,
+                        TargetFop = pair.Fop,
+                        MatchKind = pair.Kind,
+                        Score = pair.Score,
+                        IsRecommendedChecked = pair.Score >= 85,
+                        MatchMethodLabel = pair.MethodLabel,
+                        ScenarioLabel = eval.StatusLabel,
+                        DetailText = $"Core: '{ExtractCoreName(pair.Proj.Name)}' ↔ '{ExtractCoreName(pair.Fop.Name)}'. {eval.DetailMessage}"
+                    });
                 }
-
-                var eval = EvaluateAssignment(pair.Proj, pair.Fop, projectByGuid, null, updateDescriptions, overwriteEmptyDescriptions);
-                suggestions.Add(new AutoMatchSuggestion
-                {
-                    ProjectParam = pair.Proj,
-                    TargetFop = pair.Fop,
-                    MatchKind = pair.Kind,
-                    Score = pair.Score,
-                    IsRecommendedChecked = pair.Score >= 85,
-                    MatchMethodLabel = pair.MethodLabel,
-                    ScenarioLabel = eval.StatusLabel,
-                    DetailText = $"Core: '{ExtractCoreName(pair.Proj.Name)}' ↔ '{ExtractCoreName(pair.Fop.Name)}'. {eval.DetailMessage}"
-                });
-                matchedProjectGuids.Add(pair.ProjGuid);
-                claimedFopGuids.Add(pair.Fop.Guid);
             }
 
-            return suggestions
+            var sorted = result.Suggestions
                 .OrderByDescending(s => s.Score)
                 .ThenBy(s => s.ProjectParam.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            result.Suggestions.Clear();
+            result.Suggestions.AddRange(sorted);
+            return result;
         }
 
         /// <summary>

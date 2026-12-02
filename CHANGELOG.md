@@ -5,6 +5,14 @@ All notable changes to **RVT Shared Parameter Swapper** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-02
+
+### Added
+- Dropdown **`Auto-Match ▾`** menu (**`By Name...`** / **`By GUID...`**) on `MainWindow` for explicit separation between name/fuzzy Shared Parameter File migration and strict GUID-preserving rename & description sync workflows.
+- Mode selector (`By Name`, `By GUID`, `All (GUID + Name)`), skipped-identical / blocked-type-mismatch summary counters, and GUID search inside `AutoMatchWindow`.
+- Core `AutoMatchMode` enum (`All`, `ByName`, `ByGuid`), `AutoMatchResult` model, and `MappingValidator.SuggestMatchesDetailed(...)` API with deterministic skip counting.
+- **Typical Scenarios** usage tables in `README.md` and `README.ru.md` covering Rename & Standardize Names, Sync Parameter Descriptions, Corporate Standard Migration, and GUID-Only Swap.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added
