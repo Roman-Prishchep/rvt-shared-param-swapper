@@ -5,6 +5,21 @@ All notable changes to **RVT Shared Parameter Swapper** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-04
+
+### Fixed
+- Recalculated enclosing `ElementEnvelope` `Adler-32` checksums for **all** modified `0x66` elements — including non-`SharedParameterElement` records (embedded families, filters, schedules, `ExtensibleStorage`) and UTF-16LE URI edits (`revit.local.shared:` and `autodesk.parameter.aec.revit.external.*`), eliminating `Post-write ElementEnvelope Adler-32 check failed` errors on complex production models.
+- Added multi-chunk `0x66` element stitching (`>= 128 KB`) during patching and post-write verification.
+- Preserved exact numeric namespace prefix and byte length when patching `autodesk.parameter.aec.revit.external.<id>:` URIs, and enabled dual URI scanning across Revit 2022–2027 upgraded models.
+- Switched file writing to atomic `.tmp` staging with guaranteed cleanup on verification failure or cancellation so unverified output files are never left on disk.
+- Scoped post-write `ElementEnvelope` `Adler-32` verification strictly to modified `0x66` chunks/groups (preserving untouched chunks and preventing false failures on pre-existing non-standard stamps).
+- Populated `revit_version` and `profile_source` in `batch_report.json` even when a file fails or is skipped, and included `CombinedScheduleParamNamesUpdated` in `SecondaryCachesUpdated`.
+
+### Improved
+- Enhanced `PatchSummaryWindow` with explicit red error / amber warning banners, inline error & collision details box, `Copy Details` and `Open Report` buttons, and output filename highlighting when `_swapped` suffix is applied.
+- Added overwrite confirmation prompt in `MainWindow` before replacing existing files in the output folder during repeat runs.
+- Aligned `RvtParamSwapper.Cli` version to `1.0.2`.
+
 ## [1.0.1] - 2026-12-02
 
 ### Added

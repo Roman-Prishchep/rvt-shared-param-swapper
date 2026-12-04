@@ -184,7 +184,7 @@ namespace RvtParamSwapper.Tests
             Assert.True(verMatch.Success, "Could not locate <Version> in RvtParamSwapper.App.csproj.");
             string csprojVerStr = verMatch.Groups[1].Value.Trim();
             Version csprojVer = Version.Parse(csprojVerStr);
-            Assert.True(csprojVer >= new Version(1, 0, 1), $"Expected App version >= 1.0.1, got {csprojVerStr}");
+            Assert.True(csprojVer >= new Version(1, 0, 2), $"Expected App version >= 1.0.2, got {csprojVerStr}");
 
             Version expectedFourPart = new Version(csprojVer.Major, csprojVer.Minor, Math.Max(0, csprojVer.Build), 0);
             var asmVerMatch = Regex.Match(appCsproj, @"<AssemblyVersion>([^<]+)</AssemblyVersion>");
@@ -194,6 +194,13 @@ namespace RvtParamSwapper.Tests
             var fileVerMatch = Regex.Match(appCsproj, @"<FileVersion>([^<]+)</FileVersion>");
             Assert.True(fileVerMatch.Success, "Could not locate <FileVersion> in RvtParamSwapper.App.csproj.");
             Assert.Equal(expectedFourPart, Version.Parse(fileVerMatch.Groups[1].Value.Trim()));
+
+            string cliCsproj = File.ReadAllText(
+                Path.Combine(root, "dotnet", "RvtParamSwapper.Cli", "RvtParamSwapper.Cli.csproj"),
+                Encoding.UTF8);
+            var cliVerMatch = Regex.Match(cliCsproj, @"<Version>([^<]+)</Version>");
+            Assert.True(cliVerMatch.Success, "Could not locate <Version> in RvtParamSwapper.Cli.csproj.");
+            Assert.Equal(csprojVerStr, cliVerMatch.Groups[1].Value.Trim());
 
             string buildScript = File.ReadAllText(Path.Combine(root, "scripts", "build_release.ps1"), Encoding.UTF8);
             var scriptVerMatch = Regex.Match(buildScript, @"\[string\]\$Version\s*=\s*""([^""]+)""");

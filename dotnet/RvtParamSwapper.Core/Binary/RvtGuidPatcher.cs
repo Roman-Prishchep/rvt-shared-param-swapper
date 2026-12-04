@@ -445,12 +445,7 @@ namespace RvtParamSwapper.Core.Binary
                                            effUpdateDescriptions ||
                                            spec.Mappings.Any(e => e.PatchName || e.IsRenameOnly);
 
-            bool scanRls = activeProfile != null
-                ? activeProfile.ExternalUriKind == RevitExternalUriKind.RevitLocalSharedParamGuid
-                : (!revitYear.HasValue || revitYear.Value > 2023);
-            bool scanExt = activeProfile != null
-                ? activeProfile.ExternalUriKind == RevitExternalUriKind.ExternalV1
-                : (!revitYear.HasValue || revitYear.Value == 2022);
+            var (scanRls, scanExt) = ResolveUriScanFlags(revitYear);
 
             // Step 2: Streaming Single-Pass Scan
             var scanGuids = new HashSet<string>(StringComparer.Ordinal);
@@ -870,6 +865,8 @@ namespace RvtParamSwapper.Core.Binary
             var modifiedStreamNames = new List<string>();
             int envelopesUpdatedTotal = 0;
             var expectedChunkUncompSz = new Dictionary<(string StreamPath, int ChunkIdx), uint>();
+            var modifiedChunksByStream = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            var preExistingInvalidAdlerEids = new Dictionary<(string StreamPath, int GroupStartChunkIdx), HashSet<ulong>>();
             var secondaryCounters = new SecondaryCacheCounters();
             int descriptionsUpdatedTotal = 0;
             int descriptionsSkippedEmptyGuard = 0;
@@ -877,7 +874,7 @@ namespace RvtParamSwapper.Core.Binary
 
             var countsByMapping = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
             var effectiveByOldGuid = new Dictionary<string, MappingEntry>(StringComparer.Ordinal);
-            var precomputedTargets = new Dictionary<string, (byte[] OldBle, byte[] NewBle, byte[] NewRls, byte[] NewExt, bool AllowNameEdit)>(StringComparer.Ordinal);
+            var precomputedTargets = new Dictionary<string, (byte[] OldBle, byte[] NewBle, byte[] NewRls, byte[] NewHex32Utf16Le, bool AllowNameEdit)>(StringComparer.Ordinal);
             foreach (var e in effectiveMappings)
             {
                 effectiveByOldGuid[e.OldGuid] = e;
@@ -886,11 +883,12 @@ namespace RvtParamSwapper.Core.Binary
                                   options.PatchSameLengthNames ||
                                   e.PatchName ||
                                   e.IsRenameOnly);
+                string newHex32 = System.Guid.Parse(e.NewGuid).ToString("N").ToLowerInvariant();
                 precomputedTargets[e.OldGuid] = (
                     GuidBinaryUtils.GuidToBytesLe(e.OldGuid),
                     GuidBinaryUtils.GuidToBytesLe(e.NewGuid),
                     GuidBinaryUtils.GuidToRevitLocalSharedUtf16Le(e.NewGuid),
-                    GuidBinaryUtils.GuidToRevitExternalUtf16Le(e.NewGuid),
+                    Encoding.Unicode.GetBytes(newHex32),
                     allowName);
 
                 countsByMapping[e.OldGuid] = new Dictionary<string, int>(StringComparer.Ordinal)
@@ -913,7 +911,12 @@ namespace RvtParamSwapper.Core.Binary
 
             var oldScanner = new MultiPatternGuidScanner(effectiveMappings.Select(e => e.OldGuid), scanRls, scanExt);
 
-            byte[]? ApplyAtomicToBuffer(string sp, int? chunkIdx, uint? chunkFlags, byte[] origBuf)
+            byte[]? ApplyAtomicToBuffer(
+                string sp,
+                int? chunkIdx,
+                uint? chunkFlags,
+                byte[] origBuf,
+                ParsedChunkEnvelopes? preParsedEnvelopes = null)
             {
                 var edits = new List<BufferEdit>();
                 var envelopes = new Dictionary<int, ElementEnvelope>();
@@ -1008,7 +1011,9 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         byte[] oldUri = new byte[hit.LengthBytes];
                         Buffer.BlockCopy(origBuf, hit.Offset, oldUri, 0, hit.LengthBytes);
-                        byte[] newUri = hit.Representation == "revit_external_utf16le" ? pre.NewExt : pre.NewRls;
+                        byte[] newUri = hit.Representation == "revit_external_utf16le"
+                            ? BuildExternalUriReplacement(oldUri, pre.NewHex32Utf16Le)
+                            : pre.NewRls;
                         edits.Add(new BufferEdit
                         {
                             Start = hit.Offset,
@@ -1028,12 +1033,15 @@ namespace RvtParamSwapper.Core.Binary
                     sp.StartsWith("Partitions/", StringComparison.Ordinal) &&
                     chunkFlags == 0x66u)
                 {
-                    if (ElementEnvelopeCodec.TryParseChunk(origBuf, out var parsedChunk, revitYear))
+                    if (preParsedEnvelopes == null)
                     {
-                        int beforeSecEdits = edits.Count;
-                        for (int eIdx = 0; eIdx < parsedChunk.Envelopes.Count; eIdx++)
+                        ElementEnvelopeCodec.TryParseChunk(origBuf, out preParsedEnvelopes, revitYear);
+                    }
+                    if (preParsedEnvelopes != null)
+                    {
+                        for (int eIdx = 0; eIdx < preParsedEnvelopes.Envelopes.Count; eIdx++)
                         {
-                            ElementEnvelope env = parsedChunk.Envelopes[eIdx];
+                            ElementEnvelope env = preParsedEnvelopes.Envelopes[eIdx];
                             int beforeEnvEdits = edits.Count;
                             SecondaryCachePatcher.CollectEditsForEnvelope(
                                 origBuf,
@@ -1054,6 +1062,44 @@ namespace RvtParamSwapper.Core.Binary
                 if (edits.Count == 0)
                 {
                     return null;
+                }
+
+                // Register enclosing ElementEnvelope for EVERY edit inside a Partitions/* 0x66 buffer
+                // (covers non-SharedParameterElement records, UTF-16LE URI edits, and multi-chunk elements).
+                if (sp.StartsWith("Partitions/", StringComparison.Ordinal) && chunkFlags == 0x66u)
+                {
+                    if (preParsedEnvelopes == null)
+                    {
+                        ElementEnvelopeCodec.TryParseChunk(origBuf, out preParsedEnvelopes, revitYear);
+                    }
+                    if (preParsedEnvelopes == null)
+                    {
+                        throw new PatcherException(
+                            $"Cannot safely update ElementEnvelope Adler-32 checksums in '{sp}' chunk={chunkIdx}: 0x66 envelope framing could not be parsed cleanly.");
+                    }
+
+                    for (int edIdx = 0; edIdx < edits.Count; edIdx++)
+                    {
+                        BufferEdit ed = edits[edIdx];
+                        ElementEnvelope? env = ElementEnvelopeCodec.FindEnclosingEnvelope(
+                            preParsedEnvelopes, ed.Start, ed.End, out bool crossesBoundary);
+                        if (crossesBoundary)
+                        {
+                            throw new PatcherException(
+                                $"BufferEdit [{ed.Start}..{ed.End}] ({ed.Representation}) in '{sp}' chunk={chunkIdx} intersects an ElementEnvelope header/footer or deleted stub.");
+                        }
+                        if (env == null)
+                        {
+                            throw new PatcherException(
+                                $"BufferEdit [{ed.Start}..{ed.End}] ({ed.Representation}) in '{sp}' chunk={chunkIdx} lies outside all parsed 0x66 ElementEnvelopes.");
+                        }
+                        envelopes[env.EnvStart] = env;
+                    }
+
+                    if (chunkIdx.HasValue)
+                    {
+                        RecordPreExistingInvalidAdlerEids(preParsedEnvelopes, sp, chunkIdx.Value, preExistingInvalidAdlerEids);
+                    }
                 }
 
                 BufferPatchResult patchRes;
@@ -1129,30 +1175,86 @@ namespace RvtParamSwapper.Core.Binary
                 if (dec.Chunks.Count > 0)
                 {
                     int chunkStep = Math.Max(1, dec.Chunks.Count / 10);
-                    for (int c = 0; c < dec.Chunks.Count; c++)
+                    int nextReportBucket = 1;
+                    int c = 0;
+                    while (c < dec.Chunks.Count)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         StreamChunk chunk = dec.Chunks[c];
-                        byte[]? patched = ApplyAtomicToBuffer(sp, chunk.Index, chunk.Flags, chunk.Payload);
-                        if (patched != null)
+
+                        if (dec.Mode == "revit_partition" && chunk.Flags == 0x66u)
                         {
-                            dec.ReplaceChunkPayload(chunk.Index, patched);
-                            if (dec.Mode == "revit_partition" && chunk.UncompSz.HasValue)
+                            ElementEnvelopeCodec.TryRead0x66GroupAt(dec.Chunks, c, revitYear, out var group);
+                            if (group.IsMultiChunk && group.ParsedCleanly)
                             {
-                                long newU = (long)chunk.UncompSz.Value + (patched.Length - chunk.OrigPayloadLen);
-                                expectedChunkUncompSz[(sp, chunk.Index)] = checked((uint)Math.Max(0L, newU));
+                                byte[]? patched = ApplyAtomicToBuffer(sp, chunk.Index, 0x66u, group.CombinedPayload, group.Parsed);
+                                if (patched != null)
+                                {
+                                    byte[][] slices = ElementEnvelopeCodec.SplitMultiChunkPayload(patched, group.OriginalChunkLengths);
+                                    for (int k = 0; k < slices.Length; k++)
+                                    {
+                                        StreamChunk subChunk = dec.Chunks[c + k];
+                                        dec.ReplaceChunkPayload(subChunk.Index, slices[k]);
+                                        if (subChunk.UncompSz.HasValue)
+                                        {
+                                            long newU = (long)subChunk.UncompSz.Value + (slices[k].Length - subChunk.OrigPayloadLen);
+                                            expectedChunkUncompSz[(sp, subChunk.Index)] = checked((uint)Math.Max(0L, newU));
+                                        }
+                                        MarkModifiedChunk(modifiedChunksByStream, sp, subChunk.Index);
+                                    }
+                                    streamTouched = true;
+                                }
+                                c = group.EndChunkListIndexInclusive + 1;
                             }
-                            streamTouched = true;
+                            else
+                            {
+                                byte[]? patched = ApplyAtomicToBuffer(
+                                    sp,
+                                    chunk.Index,
+                                    chunk.Flags,
+                                    chunk.Payload,
+                                    group.ParsedCleanly ? group.Parsed : null);
+                                if (patched != null)
+                                {
+                                    dec.ReplaceChunkPayload(chunk.Index, patched);
+                                    if (chunk.UncompSz.HasValue)
+                                    {
+                                        long newU = (long)chunk.UncompSz.Value + (patched.Length - chunk.OrigPayloadLen);
+                                        expectedChunkUncompSz[(sp, chunk.Index)] = checked((uint)Math.Max(0L, newU));
+                                    }
+                                    MarkModifiedChunk(modifiedChunksByStream, sp, chunk.Index);
+                                    streamTouched = true;
+                                }
+                                c++;
+                            }
                         }
-                        if (spBytes > LargeStreamThresholdBytes && ((c + 1) % chunkStep == 0 || c + 1 == dec.Chunks.Count))
+                        else
                         {
+                            byte[]? patched = ApplyAtomicToBuffer(sp, chunk.Index, chunk.Flags, chunk.Payload);
+                            if (patched != null)
+                            {
+                                dec.ReplaceChunkPayload(chunk.Index, patched);
+                                if (dec.Mode == "revit_partition" && chunk.UncompSz.HasValue)
+                                {
+                                    long newU = (long)chunk.UncompSz.Value + (patched.Length - chunk.OrigPayloadLen);
+                                    expectedChunkUncompSz[(sp, chunk.Index)] = checked((uint)Math.Max(0L, newU));
+                                }
+                                MarkModifiedChunk(modifiedChunksByStream, sp, chunk.Index);
+                                streamTouched = true;
+                            }
+                            c++;
+                        }
+
+                        if (spBytes > LargeStreamThresholdBytes && (c >= nextReportBucket * chunkStep || c >= dec.Chunks.Count))
+                        {
+                            while (nextReportBucket * chunkStep <= c) nextReportBucket++;
                             progress?.Report(new PatchProgress
                             {
                                 Stage = "Patching",
                                 CurrentStep = idx + 1,
                                 TotalSteps = orderedTouchedStreams.Count,
-                                FilePercent = patchStartPct + patchSpanPct * (0.5 * (c + 1) / dec.Chunks.Count),
-                                Message = $"[{idx + 1}/{orderedTouchedStreams.Count}] Patching {sp} (chunk {c + 1}/{dec.Chunks.Count})..."
+                                FilePercent = patchStartPct + patchSpanPct * (0.5 * c / dec.Chunks.Count),
+                                Message = $"[{idx + 1}/{orderedTouchedStreams.Count}] Patching {sp} (chunk {c}/{dec.Chunks.Count})..."
                             });
                         }
                     }
@@ -1201,45 +1303,58 @@ namespace RvtParamSwapper.Core.Binary
                 warnings.Add($"[SECONDARY_CACHE] {secWarn}");
             }
 
-            // Step 4: Write modified streams atomically to copy + Step 5: Post-write verification
+            // Step 4: Write modified streams atomically to .tmp + Step 5: Post-write verification before commit
             if (!options.DryRun)
             {
-                progress?.Report(new PatchProgress
+                string tempDst = BuildTempOutputPath(fullDst);
+                try
                 {
-                    Stage = "Writing",
-                    CurrentStep = 0,
-                    TotalSteps = 1,
-                    FilePercent = 78.0,
-                    Message = $"Writing {encodedModified.Count} modified stream(s) to {Path.GetFileName(fullDst)}..."
-                });
-                OleStreamManager.RewriteStreamsToCopy(fullSrc, fullDst, encodedModified);
-                encodedModified.Clear();
-                progress?.Report(new PatchProgress
-                {
-                    Stage = "Writing",
-                    CurrentStep = 1,
-                    TotalSteps = 1,
-                    FilePercent = 85.0,
-                    Message = $"Written {Path.GetFileName(fullDst)}."
-                });
+                    progress?.Report(new PatchProgress
+                    {
+                        Stage = "Writing",
+                        CurrentStep = 0,
+                        TotalSteps = 1,
+                        FilePercent = 78.0,
+                        Message = $"Writing {encodedModified.Count} modified stream(s) to {Path.GetFileName(fullDst)}..."
+                    });
+                    OleStreamManager.RewriteStreamsToCopy(fullSrc, tempDst, encodedModified);
+                    encodedModified.Clear();
+                    progress?.Report(new PatchProgress
+                    {
+                        Stage = "Writing",
+                        CurrentStep = 1,
+                        TotalSteps = 1,
+                        FilePercent = 85.0,
+                        Message = $"Written staged copy for {Path.GetFileName(fullDst)}."
+                    });
 
-                VerifyPatchedOutput(
-                    fullDst,
-                    scanPaths,
-                    modifiedStreamNames,
-                    srcRawSha256,
-                    srcHadEcc,
-                    srcHadChunks,
-                    expectedChunkUncompSz,
-                    perStreamScanCounts,
-                    scanCounts,
-                    effectiveMappings,
-                    countsByMapping,
-                    partitionRecords,
-                    expectedDescByKey,
-                    revitYear,
-                    progress,
-                    cancellationToken);
+                    VerifyPatchedOutput(
+                        tempDst,
+                        scanPaths,
+                        modifiedStreamNames,
+                        srcRawSha256,
+                        srcHadEcc,
+                        srcHadChunks,
+                        expectedChunkUncompSz,
+                        modifiedChunksByStream,
+                        preExistingInvalidAdlerEids,
+                        perStreamScanCounts,
+                        scanCounts,
+                        effectiveMappings,
+                        countsByMapping,
+                        partitionRecords,
+                        expectedDescByKey,
+                        revitYear,
+                        progress,
+                        cancellationToken);
+
+                    CommitTempFileAtomically(tempDst, fullDst);
+                }
+                catch
+                {
+                    TryDeleteFileQuietly(tempDst);
+                    throw;
+                }
             }
             else
             {
@@ -1546,9 +1661,17 @@ namespace RvtParamSwapper.Core.Binary
                 cachedPartitions.Clear();
                 if (!options.DryRun)
                 {
-                    string? dstDir = Path.GetDirectoryName(fullDst);
-                    if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
-                    File.Copy(fullSrc, fullDst, overwrite: true);
+                    string tempDst = BuildTempOutputPath(fullDst);
+                    try
+                    {
+                        File.Copy(fullSrc, tempDst, overwrite: true);
+                        CommitTempFileAtomically(tempDst, fullDst);
+                    }
+                    catch
+                    {
+                        TryDeleteFileQuietly(tempDst);
+                        throw;
+                    }
                 }
                 sw.Stop();
                 return new DescriptionSyncReport
@@ -1584,6 +1707,8 @@ namespace RvtParamSwapper.Core.Binary
             var modifiedStreams = new List<string>();
             var encodedModified = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var expectedChunkUncompSz = new Dictionary<(string StreamPath, int ChunkIdx), uint>();
+            var modifiedChunksByStream = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            var preExistingInvalidAdlerEids = new Dictionary<(string StreamPath, int GroupStartChunkIdx), HashSet<ulong>>();
             var expectedPostTargets = new List<(BinarySharedParamRecord Rec, string TargetDesc)>();
 
             var orderedTargetStreams = partPaths.Where(sp => targetsByStream.ContainsKey(sp)).ToList();
@@ -1680,6 +1805,17 @@ namespace RvtParamSwapper.Core.Binary
 
                     if (edits.Count > 0)
                     {
+                        if (grp.Key.HasValue)
+                        {
+                            StreamChunk preChunk = dec.Chunks[grp.Key.Value];
+                            if (dec.Mode == "revit_partition" &&
+                                preChunk.Flags == 0x66u &&
+                                ElementEnvelopeCodec.TryParseChunk(origBuf, out var parsedPre, revitYear))
+                            {
+                                RecordPreExistingInvalidAdlerEids(parsedPre, sp, preChunk.Index, preExistingInvalidAdlerEids);
+                            }
+                        }
+
                         BufferPatchResult patchRes = NamePatcher.ApplyEditsWithEnvelopes(origBuf, edits, envs);
                         envelopesUpdated += patchRes.EnvelopesUpdated;
                         if (grp.Key.HasValue)
@@ -1691,6 +1827,7 @@ namespace RvtParamSwapper.Core.Binary
                                 long newU = (long)chunk.UncompSz.Value + (patchRes.Data.Length - chunk.OrigPayloadLen);
                                 expectedChunkUncompSz[(sp, chunk.Index)] = checked((uint)Math.Max(0L, newU));
                             }
+                            MarkModifiedChunk(modifiedChunksByStream, sp, chunk.Index);
                         }
                         else
                         {
@@ -1732,104 +1869,112 @@ namespace RvtParamSwapper.Core.Binary
             string? glShaAfter = glShaBefore;
             if (!options.DryRun)
             {
-                progress?.Report(new PatchProgress
+                string tempDst = BuildTempOutputPath(fullDst);
+                try
                 {
-                    Stage = "Writing",
-                    CurrentStep = 0,
-                    TotalSteps = 1,
-                    FilePercent = 78.0,
-                    Message = $"Writing {encodedModified.Count} modified partition(s) to {Path.GetFileName(fullDst)}..."
-                });
-                OleStreamManager.RewriteStreamsToCopy(fullSrc, fullDst, encodedModified);
-                encodedModified.Clear();
-
-                // Strict post-write verification
-                progress?.Report(new PatchProgress
-                {
-                    Stage = "Verifying",
-                    CurrentStep = 0,
-                    TotalSteps = 1,
-                    FilePercent = 85.0,
-                    Message = "Verifying Global/Latest immutability, ECC, Adler32, uncomp_sz and extracted DESCRIPTION values..."
-                });
-
-                if (glShaBefore != null)
-                {
-                    byte[] dstGlRaw = OleStreamManager.ReadStream(fullDst, "Global/Latest");
-                    glShaAfter = RevitStreamCodec.ComputeSha256Hex(dstGlRaw);
-                    if (!string.Equals(glShaBefore, glShaAfter, StringComparison.Ordinal))
+                    progress?.Report(new PatchProgress
                     {
-                        throw new VerificationException(
-                            $"Global/Latest SHA-256 changed during SyncDescriptionsFromFop ({glShaBefore} -> {glShaAfter})!");
+                        Stage = "Writing",
+                        CurrentStep = 0,
+                        TotalSteps = 1,
+                        FilePercent = 78.0,
+                        Message = $"Writing {encodedModified.Count} modified partition(s) to {Path.GetFileName(fullDst)}..."
+                    });
+                    OleStreamManager.RewriteStreamsToCopy(fullSrc, tempDst, encodedModified);
+                    encodedModified.Clear();
+
+                    // Strict post-write verification against staged tempDst before atomic commit
+                    progress?.Report(new PatchProgress
+                    {
+                        Stage = "Verifying",
+                        CurrentStep = 0,
+                        TotalSteps = 1,
+                        FilePercent = 85.0,
+                        Message = "Verifying Global/Latest immutability, ECC, Adler32, uncomp_sz and extracted DESCRIPTION values..."
+                    });
+
+                    if (glShaBefore != null)
+                    {
+                        byte[] dstGlRaw = OleStreamManager.ReadStream(tempDst, "Global/Latest");
+                        glShaAfter = RevitStreamCodec.ComputeSha256Hex(dstGlRaw);
+                        if (!string.Equals(glShaBefore, glShaAfter, StringComparison.Ordinal))
+                        {
+                            throw new VerificationException(
+                                $"Global/Latest SHA-256 changed during SyncDescriptionsFromFop ({glShaBefore} -> {glShaAfter})!");
+                        }
                     }
+
+                    var modifiedSet = new HashSet<string>(modifiedStreams, StringComparer.Ordinal);
+                    var postByKey = new Dictionary<(string Guid, string Stream, int? Chunk, long? Eid), BinarySharedParamRecord>();
+
+                    OleStreamManager.ForEachStreamReadOnly(tempDst, partPaths, (sp, dstRaw) =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!modifiedSet.Contains(sp))
+                        {
+                            if (!string.Equals(RevitStreamCodec.ComputeSha256Hex(dstRaw), srcPartitionSha[sp], StringComparison.Ordinal))
+                            {
+                                throw new VerificationException($"Untouched partition '{sp}' raw SHA-256 mismatch in {tempDst}.");
+                            }
+                            return;
+                        }
+
+                        DecodedStream decOut = RevitStreamCodec.DecodeStream(sp, dstRaw);
+                        if (srcHadEcc[sp] && !decOut.HadEcc)
+                        {
+                            throw new VerificationException($"Post-write ECC check failed on '{sp}'.");
+                        }
+                        if (decOut.Mode == "revit_partition")
+                        {
+                            foreach (var chOut in decOut.Chunks)
+                            {
+                                if (expectedChunkUncompSz.TryGetValue((sp, chOut.Index), out uint expU) && chOut.UncompSz != expU)
+                                {
+                                    throw new VerificationException($"Post-write uncomp_sz mismatch on '{sp}' ch={chOut.Index}: expected {expU}, got {chOut.UncompSz}");
+                                }
+                                foreach (var r in RvtParamBinaryInspector.ExtractRecordsFromBuffer(chOut.Payload, sp, chOut.Index, Array.Empty<byte>(), revitYear))
+                                {
+                                    postByKey[(r.Guid, sp, chOut.Index, r.ElementId)] = r;
+                                }
+                            }
+                            modifiedChunksByStream.TryGetValue(sp, out var modChunks);
+                            VerifyModified0x66Envelopes(sp, decOut, modChunks, preExistingInvalidAdlerEids, revitYear);
+                        }
+                        else
+                        {
+                            foreach (var r in RvtParamBinaryInspector.ExtractRecordsFromBuffer(decOut.GetConcatenatedPayload(), sp, null, Array.Empty<byte>(), revitYear))
+                            {
+                                postByKey[(r.Guid, sp, null, r.ElementId)] = r;
+                            }
+                        }
+                    });
+
+                    foreach (var (preRec, expDesc) in expectedPostTargets)
+                    {
+                        if (!postByKey.TryGetValue((preRec.Guid, preRec.StreamPath, preRec.ChunkIndex, preRec.ElementId), out var postRec))
+                        {
+                            throw new VerificationException(
+                                $"Post-write verification missing parameter {preRec.Guid} (eid={preRec.ElementId}) in {preRec.StreamPath}.");
+                        }
+                        if (!string.Equals(postRec.Description, expDesc, StringComparison.Ordinal))
+                        {
+                            throw new VerificationException(
+                                $"Post-write DESCRIPTION mismatch for {preRec.Guid}: expected '{expDesc}', got '{postRec.Description}'.");
+                        }
+                        if (!string.Equals(postRec.Name, preRec.Name, StringComparison.Ordinal) ||
+                            !string.Equals(postRec.SpecForgeId, preRec.SpecForgeId, StringComparison.Ordinal))
+                        {
+                            throw new VerificationException(
+                                $"Post-write integrity violation for {preRec.Guid}: Name or SpecForgeId changed unexpectedly.");
+                        }
+                    }
+
+                    CommitTempFileAtomically(tempDst, fullDst);
                 }
-
-                var modifiedSet = new HashSet<string>(modifiedStreams, StringComparer.Ordinal);
-                var postByKey = new Dictionary<(string Guid, string Stream, int? Chunk, long? Eid), BinarySharedParamRecord>();
-
-                OleStreamManager.ForEachStreamReadOnly(fullDst, partPaths, (sp, dstRaw) =>
+                catch
                 {
-                    if (!modifiedSet.Contains(sp))
-                    {
-                        if (!string.Equals(RevitStreamCodec.ComputeSha256Hex(dstRaw), srcPartitionSha[sp], StringComparison.Ordinal))
-                        {
-                            throw new VerificationException($"Untouched partition '{sp}' raw SHA-256 mismatch in {fullDst}.");
-                        }
-                        return;
-                    }
-
-                    DecodedStream decOut = RevitStreamCodec.DecodeStream(sp, dstRaw);
-                    if (srcHadEcc[sp] && !decOut.HadEcc)
-                    {
-                        throw new VerificationException($"Post-write ECC check failed on '{sp}'.");
-                    }
-                    if (decOut.Mode == "revit_partition")
-                    {
-                        foreach (var chOut in decOut.Chunks)
-                        {
-                            if (expectedChunkUncompSz.TryGetValue((sp, chOut.Index), out uint expU) && chOut.UncompSz != expU)
-                            {
-                                throw new VerificationException($"Post-write uncomp_sz mismatch on '{sp}' ch={chOut.Index}: expected {expU}, got {chOut.UncompSz}");
-                            }
-                            if (chOut.Flags == 0x66u &&
-                                ElementEnvelopeCodec.TryParseChunk(chOut.Payload, out var parsedOut, revitYear) &&
-                                !parsedOut.AllAdlerValid)
-                            {
-                                throw new VerificationException($"Post-write Adler32 check failed on '{sp}' ch={chOut.Index}.");
-                            }
-                            foreach (var r in RvtParamBinaryInspector.ExtractRecordsFromBuffer(chOut.Payload, sp, chOut.Index, Array.Empty<byte>(), revitYear))
-                            {
-                                postByKey[(r.Guid, sp, chOut.Index, r.ElementId)] = r;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        foreach (var r in RvtParamBinaryInspector.ExtractRecordsFromBuffer(decOut.GetConcatenatedPayload(), sp, null, Array.Empty<byte>(), revitYear))
-                        {
-                            postByKey[(r.Guid, sp, null, r.ElementId)] = r;
-                        }
-                    }
-                });
-
-                foreach (var (preRec, expDesc) in expectedPostTargets)
-                {
-                    if (!postByKey.TryGetValue((preRec.Guid, preRec.StreamPath, preRec.ChunkIndex, preRec.ElementId), out var postRec))
-                    {
-                        throw new VerificationException(
-                            $"Post-write verification missing parameter {preRec.Guid} (eid={preRec.ElementId}) in {preRec.StreamPath}.");
-                    }
-                    if (!string.Equals(postRec.Description, expDesc, StringComparison.Ordinal))
-                    {
-                        throw new VerificationException(
-                            $"Post-write DESCRIPTION mismatch for {preRec.Guid}: expected '{expDesc}', got '{postRec.Description}'.");
-                    }
-                    if (!string.Equals(postRec.Name, preRec.Name, StringComparison.Ordinal) ||
-                        !string.Equals(postRec.SpecForgeId, preRec.SpecForgeId, StringComparison.Ordinal))
-                    {
-                        throw new VerificationException(
-                            $"Post-write integrity violation for {preRec.Guid}: Name or SpecForgeId changed unexpectedly.");
-                    }
+                    TryDeleteFileQuietly(tempDst);
+                    throw;
                 }
             }
 
@@ -1929,21 +2074,32 @@ namespace RvtParamSwapper.Core.Binary
                 modified[sp] = repacked;
             }
 
-            OleStreamManager.RewriteStreamsToCopy(fullSrc, fullDst, modified);
-
-            OleStreamManager.ForEachStreamReadOnly(fullDst, selected, (sp, dstRaw) =>
+            string tempDst = BuildTempOutputPath(fullDst);
+            try
             {
-                DecodedStream dstDec = RevitStreamCodec.DecodeStream(sp, dstRaw);
-                if (hadEccMap[sp] && !dstDec.HadEcc)
+                OleStreamManager.RewriteStreamsToCopy(fullSrc, tempDst, modified);
+
+                OleStreamManager.ForEachStreamReadOnly(tempDst, selected, (sp, dstRaw) =>
                 {
-                    throw new VerificationException($"Post-write ECC verification failed on '{sp}'.");
-                }
-                string dstSha = RevitStreamCodec.ComputeSha256Hex(dstDec.GetConcatenatedPayload());
-                if (!string.Equals(dstSha, expectedSha[sp], StringComparison.Ordinal))
-                {
-                    throw new VerificationException($"Post-write SHA-256 mismatch on '{sp}'.");
-                }
-            });
+                    DecodedStream dstDec = RevitStreamCodec.DecodeStream(sp, dstRaw);
+                    if (hadEccMap[sp] && !dstDec.HadEcc)
+                    {
+                        throw new VerificationException($"Post-write ECC verification failed on '{sp}'.");
+                    }
+                    string dstSha = RevitStreamCodec.ComputeSha256Hex(dstDec.GetConcatenatedPayload());
+                    if (!string.Equals(dstSha, expectedSha[sp], StringComparison.Ordinal))
+                    {
+                        throw new VerificationException($"Post-write SHA-256 mismatch on '{sp}'.");
+                    }
+                });
+
+                CommitTempFileAtomically(tempDst, fullDst);
+            }
+            catch
+            {
+                TryDeleteFileQuietly(tempDst);
+                throw;
+            }
         }
 
         private static void VerifyPatchedOutput(
@@ -1954,6 +2110,8 @@ namespace RvtParamSwapper.Core.Binary
             Dictionary<string, bool> srcHadEcc,
             Dictionary<string, bool> srcHadChunks,
             Dictionary<(string StreamPath, int ChunkIdx), uint> expectedChunkUncompSz,
+            Dictionary<string, HashSet<int>> modifiedChunksByStream,
+            Dictionary<(string StreamPath, int GroupStartChunkIdx), HashSet<ulong>> preExistingInvalidAdlerEids,
             Dictionary<string, Dictionary<(string Guid, string Rep), int>> perStreamScanCounts,
             Dictionary<(string Guid, string Rep), int> scanCounts,
             List<MappingEntry> effectiveMappings,
@@ -1979,17 +2137,7 @@ namespace RvtParamSwapper.Core.Binary
             var effNewSet = new HashSet<string>(effectiveMappings.Select(e => e.NewGuid), StringComparer.Ordinal);
             var checkGuids = new HashSet<string>(effOldSet, StringComparer.Ordinal);
             checkGuids.UnionWith(effNewSet);
-            RevitVersionProfile? activeProfile = null;
-            if (revitYear.HasValue)
-            {
-                RevitVersionProfileRegistry.TryGetProfile(revitYear.Value, out activeProfile);
-            }
-            bool scanRls = activeProfile != null
-                ? activeProfile.ExternalUriKind == RevitExternalUriKind.RevitLocalSharedParamGuid
-                : (!revitYear.HasValue || revitYear.Value > 2023);
-            bool scanExt = activeProfile != null
-                ? activeProfile.ExternalUriKind == RevitExternalUriKind.ExternalV1
-                : (!revitYear.HasValue || revitYear.Value == 2022);
+            var (scanRls, scanExt) = ResolveUriScanFlags(revitYear);
             var checkScanner = new MultiPatternGuidScanner(checkGuids, scanRls, scanExt);
 
             var dstCounts = new Dictionary<(string Guid, string Rep), int>();
@@ -2067,14 +2215,10 @@ namespace RvtParamSwapper.Core.Binary
                             throw new VerificationException(
                                 $"Post-write uncomp_sz mismatch in '{sp}' ch={chOut.Index}: expected {expU}, got {chOut.UncompSz}");
                         }
-                        if (chOut.Flags == 0x66u &&
-                            ElementEnvelopeCodec.TryParseChunk(chOut.Payload, out var parsedOut, revitYear) &&
-                            !parsedOut.AllAdlerValid)
-                        {
-                            throw new VerificationException(
-                                $"Post-write ElementEnvelope Adler-32 check failed in '{sp}' ch={chOut.Index}.");
-                        }
                     }
+
+                    modifiedChunksByStream.TryGetValue(sp, out var modChunks);
+                    VerifyModified0x66Envelopes(sp, decOut, modChunks, preExistingInvalidAdlerEids, revitYear);
                 }
 
                 ScanSingleDecodedStream(decOut, checkScanner, dstCounts, dstHits);
@@ -2215,6 +2359,157 @@ namespace RvtParamSwapper.Core.Binary
         {
             if (!string.IsNullOrWhiteSpace(fopPath)) return true;
             return !string.IsNullOrWhiteSpace(spec.TargetFopPath) && File.Exists(spec.TargetFopPath);
+        }
+
+        private static (bool ScanRls, bool ScanExt) ResolveUriScanFlags(int? revitYear)
+        {
+            bool supportsForgeUris = !revitYear.HasValue || revitYear.Value >= 2022;
+            return (supportsForgeUris, supportsForgeUris);
+        }
+
+        private static byte[] BuildExternalUriReplacement(byte[] oldUri, byte[] newHex32Utf16Le)
+        {
+            const int suffix100ByteLen = 12; // "-1.0.0" in UTF-16LE
+            const int hex32ByteLen = 64;
+            int hexOff = oldUri.Length - suffix100ByteLen - hex32ByteLen;
+            if (hexOff < 0 || newHex32Utf16Le.Length != hex32ByteLen)
+            {
+                throw new InvalidDataException($"Invalid external URI length {oldUri.Length} for GUID replacement.");
+            }
+            var newUri = new byte[oldUri.Length];
+            Buffer.BlockCopy(oldUri, 0, newUri, 0, oldUri.Length);
+            Buffer.BlockCopy(newHex32Utf16Le, 0, newUri, hexOff, hex32ByteLen);
+            return newUri;
+        }
+
+        private static void MarkModifiedChunk(Dictionary<string, HashSet<int>> map, string streamPath, int chunkIndex)
+        {
+            if (!map.TryGetValue(streamPath, out var set))
+            {
+                set = new HashSet<int>();
+                map[streamPath] = set;
+            }
+            set.Add(chunkIndex);
+        }
+
+        private static void RecordPreExistingInvalidAdlerEids(
+            ParsedChunkEnvelopes parsed,
+            string streamPath,
+            int groupStartChunkIndex,
+            Dictionary<(string StreamPath, int GroupStartChunkIdx), HashSet<ulong>> preExistingInvalidAdlerEids)
+        {
+            for (int i = 0; i < parsed.Envelopes.Count; i++)
+            {
+                ElementEnvelope env = parsed.Envelopes[i];
+                if (!env.IsStub && !env.HasValidAdler32)
+                {
+                    var key = (streamPath, groupStartChunkIndex);
+                    if (!preExistingInvalidAdlerEids.TryGetValue(key, out var eids))
+                    {
+                        eids = new HashSet<ulong>();
+                        preExistingInvalidAdlerEids[key] = eids;
+                    }
+                    eids.Add(env.ElementId);
+                }
+            }
+        }
+
+        private static void VerifyModified0x66Envelopes(
+            string streamPath,
+            DecodedStream decOut,
+            HashSet<int>? modifiedChunks,
+            Dictionary<(string StreamPath, int GroupStartChunkIdx), HashSet<ulong>> preExistingInvalidAdlerEids,
+            int? revitYear)
+        {
+            if (modifiedChunks == null || modifiedChunks.Count == 0)
+            {
+                return;
+            }
+
+            int c = 0;
+            while (c < decOut.Chunks.Count)
+            {
+                if (decOut.Chunks[c].Flags != 0x66u)
+                {
+                    c++;
+                    continue;
+                }
+
+                ElementEnvelopeCodec.TryRead0x66GroupAt(decOut.Chunks, c, revitYear, out var group);
+                bool groupModified = false;
+                for (int k = group.StartChunkListIndex; k <= group.EndChunkListIndexInclusive; k++)
+                {
+                    if (modifiedChunks.Contains(decOut.Chunks[k].Index))
+                    {
+                        groupModified = true;
+                        break;
+                    }
+                }
+
+                int groupStartIdx = decOut.Chunks[c].Index;
+                if (groupModified)
+                {
+                    if (!group.ParsedCleanly || group.Parsed == null)
+                    {
+                        throw new VerificationException(
+                            $"Post-write ElementEnvelope framing check failed in '{streamPath}' ch={groupStartIdx}.");
+                    }
+
+                    preExistingInvalidAdlerEids.TryGetValue((streamPath, groupStartIdx), out var preInvalidEids);
+                    for (int e = 0; e < group.Parsed.Envelopes.Count; e++)
+                    {
+                        ElementEnvelope env = group.Parsed.Envelopes[e];
+                        if (!env.IsStub &&
+                            !env.HasValidAdler32 &&
+                            (preInvalidEids == null || !preInvalidEids.Contains(env.ElementId)))
+                        {
+                            throw new VerificationException(
+                                $"Post-write ElementEnvelope Adler-32 check failed in '{streamPath}' ch={groupStartIdx} eid={env.ElementId}.");
+                        }
+                    }
+                }
+
+                c = group.EndChunkListIndexInclusive + 1;
+            }
+        }
+
+        private static string BuildTempOutputPath(string finalPath)
+        {
+            string dstDir = Path.GetDirectoryName(finalPath) ?? Directory.GetCurrentDirectory();
+            Directory.CreateDirectory(dstDir);
+            return Path.Combine(dstDir, $".{Path.GetFileName(finalPath)}.{Guid.NewGuid():N}.tmp");
+        }
+
+        private static void CommitTempFileAtomically(string tempPath, string finalPath)
+        {
+            if (File.Exists(finalPath))
+            {
+                try
+                {
+                    File.Replace(tempPath, finalPath, destinationBackupFileName: null);
+                    return;
+                }
+                catch
+                {
+                    File.Delete(finalPath);
+                }
+            }
+            File.Move(tempPath, finalPath);
+        }
+
+        private static void TryDeleteFileQuietly(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
         }
 
         public readonly struct GuidScanMatch

@@ -13,6 +13,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -25,21 +26,31 @@
             </StackPanel>
         </Border>
 
+        <!-- Error / collision details -->
+        <Border x:Name="ErrorDetailsPanel" Grid.Row="1" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock x:Name="TxtErrorDetailsHeader" Text="Issues &amp; Skipped Files" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B" Margin="0,0,0,4" />
+                <TextBox x:Name="TxtErrorDetails" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110"
+                         VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent"
+                         Foreground="#7F1D1D" FontFamily="Consolas" FontSize="11.5" Padding="0" />
+            </StackPanel>
+        </Border>
+
         <!-- Audit reminder -->
-        <Border x:Name="AuditReminderBanner" Grid.Row="1" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+        <Border x:Name="AuditReminderBanner" Grid.Row="2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
             <TextBlock x:Name="TxtAuditReminder" Text="Audit reminder: Open the patched copies in Autodesk Revit with the 'Audit' checkbox enabled to verify clean model load before replacing production files."
                        Foreground="#1E40AF" FontSize="12" TextWrapping="Wrap" />
         </Border>
 
         <!-- Batch Results DataGrid -->
-        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0" Margin="0,0,0,12">
+        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="0" Margin="0,0,0,12">
             <DataGrid x:Name="GridBatchResults" AutoGenerateColumns="False" IsReadOnly="True"
                       CanUserAddRows="False" CanUserDeleteRows="False"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
                       Background="White" BorderThickness="0" RowHeight="29" AlternatingRowBackground="#FAFBFC">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="File" Width="*" Binding="{Binding FileName}" FontWeight="SemiBold" />
-                    <DataGridTemplateColumn Header="Status" Width="130" SortMemberPath="Status">
+                    <DataGridTextColumn Header="File" Width="*" Binding="{Binding FileDisplay}" FontWeight="SemiBold" />
+                    <DataGridTemplateColumn Header="Status" Width="150" SortMemberPath="Status">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Button Click="BtnStatusDetail_Click" Tag="{Binding}" ToolTip="{Binding TooltipText}"
@@ -62,10 +73,14 @@
         </Border>
 
         <!-- Action buttons -->
-        <DockPanel Grid.Row="3" LastChildFill="False">
+        <DockPanel Grid.Row="4" LastChildFill="False">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <Button x:Name="BtnOpenOutputFolder" Content="Open Output Folder" Style="{StaticResource PrimaryButtonStyle}"
                         Click="BtnOpenOutputFolder_Click" />
+                <Button x:Name="BtnOpenReport" Content="Open Report" Style="{StaticResource ToolbarButtonStyle}"
+                        Visibility="Collapsed" Click="BtnOpenReport_Click" />
+                <Button x:Name="BtnCopyDetails" Content="Copy Details" Style="{StaticResource ToolbarButtonStyle}"
+                        Visibility="Collapsed" Click="BtnCopyDetails_Click" />
                 <Button x:Name="BtnOpenQuarantine" Content="Open Quarantine Report" Style="{StaticResource ToolbarButtonStyle}"
                         Visibility="Collapsed" Click="BtnOpenQuarantine_Click" />
             </StackPanel>

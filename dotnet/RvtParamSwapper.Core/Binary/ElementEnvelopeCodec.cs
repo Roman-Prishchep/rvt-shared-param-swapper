@@ -81,6 +81,17 @@ namespace RvtParamSwapper.Core.Binary
         }
     }
 
+    public sealed class Partition0x66Group
+    {
+        public int StartChunkListIndex { get; set; }
+        public int EndChunkListIndexInclusive { get; set; }
+        public bool IsMultiChunk => EndChunkListIndexInclusive > StartChunkListIndex;
+        public bool ParsedCleanly { get; set; }
+        public byte[] CombinedPayload { get; set; } = Array.Empty<byte>();
+        public int[] OriginalChunkLengths { get; set; } = Array.Empty<int>();
+        public ParsedChunkEnvelopes? Parsed { get; set; }
+    }
+
     /// <summary>
     /// Fail-closed parser and rebuilder for 20-byte Revit element record envelopes.
     /// </summary>
@@ -206,6 +217,283 @@ namespace RvtParamSwapper.Core.Binary
         }
 
         /// <summary>
+        /// Read a single 0x66 chunk or a contiguous multi-chunk large 0x66 element (&gt;= 131072 B) starting at <paramref name="startIndex"/>.
+        /// </summary>
+        public static bool TryRead0x66GroupAt(
+            IReadOnlyList<StreamChunk> chunks,
+            int startIndex,
+            int? revitYear,
+            out Partition0x66Group group)
+        {
+            if (chunks == null) throw new ArgumentNullException(nameof(chunks));
+            return TryRead0x66GroupInternal(
+                chunks.Count,
+                idx => (chunks[idx].Flags, chunks[idx].Payload),
+                startIndex,
+                explicitIs32Bit: null,
+                revitYear: revitYear,
+                out group);
+        }
+
+        /// <summary>
+        /// Overload for raw (Flags, Payload) chunk tuples.
+        /// </summary>
+        public static bool TryRead0x66GroupAt(
+            IReadOnlyList<(uint? Flags, byte[] Payload)> chunks,
+            int startIndex,
+            int? revitYear,
+            out Partition0x66Group group)
+        {
+            if (chunks == null) throw new ArgumentNullException(nameof(chunks));
+            return TryRead0x66GroupInternal(
+                chunks.Count,
+                idx => chunks[idx],
+                startIndex,
+                explicitIs32Bit: null,
+                revitYear: revitYear,
+                out group);
+        }
+
+        private static bool TryRead0x66GroupInternal(
+            int count,
+            Func<int, (uint? Flags, byte[] Payload)> getChunk,
+            int startIndex,
+            bool? explicitIs32Bit,
+            int? revitYear,
+            out Partition0x66Group group)
+        {
+            if (startIndex < 0 || startIndex >= count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(startIndex));
+            }
+
+            var first = getChunk(startIndex);
+            byte[] buf = first.Payload ?? Array.Empty<byte>();
+            if (first.Flags != 0x66u)
+            {
+                group = new Partition0x66Group
+                {
+                    StartChunkListIndex = startIndex,
+                    EndChunkListIndexInclusive = startIndex,
+                    ParsedCleanly = false,
+                    CombinedPayload = buf,
+                    OriginalChunkLengths = new[] { buf.Length },
+                    Parsed = null
+                };
+                return false;
+            }
+
+            ParsedChunkEnvelopes? singleParsed;
+            bool singleOk = explicitIs32Bit.HasValue
+                ? TryParseChunkExplicit(buf, explicitIs32Bit.Value, out singleParsed)
+                : TryParseChunk(buf, out singleParsed, revitYear);
+            if (singleOk)
+            {
+                group = new Partition0x66Group
+                {
+                    StartChunkListIndex = startIndex,
+                    EndChunkListIndexInclusive = startIndex,
+                    ParsedCleanly = true,
+                    CombinedPayload = buf,
+                    OriginalChunkLengths = new[] { buf.Length },
+                    Parsed = singleParsed
+                };
+                return true;
+            }
+
+            // Multi-chunk large element (>= 131072 B)
+            if (buf.Length >= 131072)
+            {
+                bool[] widthsToTry;
+                if (explicitIs32Bit.HasValue)
+                {
+                    widthsToTry = new[] { explicitIs32Bit.Value };
+                }
+                else if (revitYear.HasValue)
+                {
+                    widthsToTry = new[] { ResolveIs32BitElementId(revitYear.Value) };
+                }
+                else
+                {
+                    widthsToTry = new[] { false, true };
+                }
+
+                foreach (bool is32 in widthsToTry)
+                {
+                    int eidLen = is32 ? 4 : 8;
+                    int headerLen = eidLen + 8;
+                    int overhead = headerLen + 4;
+                    if (buf.Length < overhead || IsStubAt(buf, 0, is32))
+                    {
+                        continue;
+                    }
+
+                    uint rsz0 = ReadUInt32LE(buf, eidLen + 4);
+                    if (rsz0 <= (uint)(buf.Length - overhead))
+                    {
+                        continue;
+                    }
+
+                    long targetLen = (long)headerLen + rsz0 + 4;
+                    var lengths = new List<int> { buf.Length };
+                    using var ms = new MemoryStream();
+                    ms.Write(buf, 0, buf.Length);
+
+                    int j = startIndex + 1;
+                    while (j < count && ms.Length < targetLen)
+                    {
+                        var nxt = getChunk(j);
+                        if (nxt.Flags != 0x66u)
+                        {
+                            break;
+                        }
+                        byte[] nxtBuf = nxt.Payload ?? Array.Empty<byte>();
+                        ms.Write(nxtBuf, 0, nxtBuf.Length);
+                        lengths.Add(nxtBuf.Length);
+                        j++;
+                    }
+
+                    if (ms.Length == targetLen)
+                    {
+                        byte[] stitched = ms.ToArray();
+                        if (TryParseChunkExplicit(stitched, is32, out var mParsed))
+                        {
+                            group = new Partition0x66Group
+                            {
+                                StartChunkListIndex = startIndex,
+                                EndChunkListIndexInclusive = j - 1,
+                                ParsedCleanly = true,
+                                CombinedPayload = stitched,
+                                OriginalChunkLengths = lengths.ToArray(),
+                                Parsed = mParsed
+                            };
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            group = new Partition0x66Group
+            {
+                StartChunkListIndex = startIndex,
+                EndChunkListIndexInclusive = startIndex,
+                ParsedCleanly = false,
+                CombinedPayload = buf,
+                OriginalChunkLengths = new[] { buf.Length },
+                Parsed = null
+            };
+            return false;
+        }
+
+        /// <summary>
+        /// Find the non-stub ElementEnvelope whose body contains [<paramref name="editStart"/>..<paramref name="editEnd"/>).
+        /// Sets <paramref name="crossesBoundary"/> = true if the edit intersects an envelope header/footer or deleted stub.
+        /// </summary>
+        public static ElementEnvelope? FindEnclosingEnvelope(
+            ParsedChunkEnvelopes parsed,
+            int editStart,
+            int editEnd,
+            out bool crossesBoundary)
+        {
+            if (parsed == null) throw new ArgumentNullException(nameof(parsed));
+            crossesBoundary = false;
+
+            for (int i = 0; i < parsed.Envelopes.Count; i++)
+            {
+                ElementEnvelope env = parsed.Envelopes[i];
+                if (!env.IsStub && env.BodyStart <= editStart && editEnd <= env.BodyEnd)
+                {
+                    crossesBoundary = false;
+                    return env;
+                }
+                if (editStart < env.EndSizeOffset + 4 && editEnd > env.EnvStart)
+                {
+                    crossesBoundary = true;
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Split a patched multi-chunk 0x66 buffer back into the original chunk count.
+        /// Preserves original chunk boundaries when total length is unchanged, or places variable-length delta into the final chunk.
+        /// </summary>
+        public static byte[][] SplitMultiChunkPayload(byte[] patchedPayload, int[] originalChunkLengths)
+        {
+            if (patchedPayload == null) throw new ArgumentNullException(nameof(patchedPayload));
+            if (originalChunkLengths == null || originalChunkLengths.Length == 0)
+            {
+                throw new ArgumentException("Original chunk lengths must not be empty.", nameof(originalChunkLengths));
+            }
+
+            int k = originalChunkLengths.Length;
+            long origTotal = 0;
+            for (int i = 0; i < k; i++)
+            {
+                if (originalChunkLengths[i] <= 0)
+                {
+                    throw new InvalidDataException($"Original chunk {i} has non-positive length {originalChunkLengths[i]}.");
+                }
+                origTotal += originalChunkLengths[i];
+            }
+
+            if (patchedPayload.Length == 0)
+            {
+                throw new InvalidDataException("Patched multi-chunk payload cannot be empty.");
+            }
+
+            var slices = new byte[k][];
+            if (patchedPayload.Length == origTotal)
+            {
+                int offset = 0;
+                for (int i = 0; i < k; i++)
+                {
+                    int len = originalChunkLengths[i];
+                    var slice = new byte[len];
+                    Buffer.BlockCopy(patchedPayload, offset, slice, 0, len);
+                    slices[i] = slice;
+                    offset += len;
+                }
+                return slices;
+            }
+
+            int pos = 0;
+            for (int i = 0; i < k - 1; i++)
+            {
+                int remainingChunksAfter = k - 1 - i;
+                int maxAllowed = patchedPayload.Length - pos - remainingChunksAfter;
+                if (maxAllowed <= 0)
+                {
+                    throw new InvalidDataException(
+                        $"Cannot split {patchedPayload.Length}-byte patched payload across {k} chunks without creating an empty chunk.");
+                }
+                int len = Math.Min(originalChunkLengths[i], maxAllowed);
+                if (len <= 0)
+                {
+                    throw new InvalidDataException(
+                        $"Cannot split {patchedPayload.Length}-byte patched payload across {k} chunks without creating an empty chunk.");
+                }
+                var slice = new byte[len];
+                Buffer.BlockCopy(patchedPayload, pos, slice, 0, len);
+                slices[i] = slice;
+                pos += len;
+            }
+
+            int lastLen = patchedPayload.Length - pos;
+            if (lastLen <= 0)
+            {
+                throw new InvalidDataException(
+                    $"Cannot split {patchedPayload.Length}-byte patched payload across {k} chunks: final chunk would be empty.");
+            }
+            var lastSlice = new byte[lastLen];
+            Buffer.BlockCopy(patchedPayload, pos, lastSlice, 0, lastLen);
+            slices[k - 1] = lastSlice;
+            return slices;
+        }
+
+        /// <summary>
         /// Validate 100% of decompressed 0x66 chunks (including multi-chunk stitched records) for a given ElementId width.
         /// Used by RevitVersionCalibrator to prove 32-bit vs 64-bit ElementId width with zero ambiguity.
         /// </summary>
@@ -224,64 +512,34 @@ namespace RvtParamSwapper.Core.Binary
                 return false;
             }
 
-            int eidLen = is32BitElementId ? 4 : 8;
-            int headerLen = eidLen + 8;
-            int overhead = headerLen + 4;
-
             int i = 0;
             while (i < chunks0x66.Count)
             {
-                byte[] buf = chunks0x66[i];
-                if (TryParseChunkInternal(buf, is32BitElementId, out var parsed))
+                if (!TryRead0x66GroupInternal(
+                    chunks0x66.Count,
+                    idx => (0x66u, chunks0x66[idx]),
+                    i,
+                    explicitIs32Bit: is32BitElementId,
+                    revitYear: null,
+                    out var group) ||
+                    group.Parsed == null)
                 {
-                    totalRecords += parsed.RecordCount;
-                    totalStubs += parsed.StubCount;
-                    if (!parsed.AllAdlerValid)
-                    {
-                        for (int e = 0; e < parsed.Envelopes.Count; e++)
-                        {
-                            if (!parsed.Envelopes[e].IsStub && !parsed.Envelopes[e].HasValidAdler32)
-                            {
-                                adlerBadCount++;
-                            }
-                        }
-                    }
-                    i++;
-                    continue;
+                    return false;
                 }
 
-                // Multi-chunk large element (>= 131072 B)
-                if (buf.Length >= 131072 && buf.Length >= overhead && !IsStubAt(buf, 0, is32BitElementId))
+                totalRecords += group.Parsed.RecordCount;
+                totalStubs += group.Parsed.StubCount;
+                if (!group.Parsed.AllAdlerValid)
                 {
-                    uint rsz0 = ReadUInt32LE(buf, eidLen + 4);
-                    if (rsz0 > (uint)(buf.Length - overhead))
+                    for (int e = 0; e < group.Parsed.Envelopes.Count; e++)
                     {
-                        long targetLen = (long)headerLen + rsz0 + 4;
-                        using var ms = new MemoryStream();
-                        ms.Write(buf, 0, buf.Length);
-                        int j = i + 1;
-                        while (j < chunks0x66.Count && ms.Length < targetLen)
+                        if (!group.Parsed.Envelopes[e].IsStub && !group.Parsed.Envelopes[e].HasValidAdler32)
                         {
-                            byte[] nxt = chunks0x66[j];
-                            ms.Write(nxt, 0, nxt.Length);
-                            j++;
-                        }
-                        byte[] stitched = ms.ToArray();
-                        if (stitched.Length == targetLen && TryParseChunkInternal(stitched, is32BitElementId, out var mParsed))
-                        {
-                            totalRecords += mParsed.RecordCount;
-                            totalStubs += mParsed.StubCount;
-                            if (!mParsed.AllAdlerValid)
-                            {
-                                adlerBadCount++;
-                            }
-                            i = j;
-                            continue;
+                            adlerBadCount++;
                         }
                     }
                 }
-
-                return false;
+                i = group.EndChunkListIndexInclusive + 1;
             }
 
             return totalRecords > 0 && adlerBadCount == 0;

@@ -319,6 +319,11 @@ namespace RvtParamSwapper.App.UI
         {
             Item = item ?? throw new ArgumentNullException(nameof(item));
             FileName = Path.GetFileName(item.SourceFile);
+            OutputFileName = string.IsNullOrWhiteSpace(item.OutputFile) ? string.Empty : Path.GetFileName(item.OutputFile);
+            bool renamedOutput = !string.IsNullOrWhiteSpace(OutputFileName) &&
+                                 !string.Equals(FileName, OutputFileName, StringComparison.OrdinalIgnoreCase) &&
+                                 (item.StatusKind == BatchFileStatus.Patched || item.StatusKind == BatchFileStatus.DryRunPassed);
+            FileDisplay = renamedOutput ? $"{FileName} -> {OutputFileName}" : FileName;
             GuidReplacementsCount = Math.Max(
                 0,
                 item.TotalReplacements - item.RenamedCount - item.SecondaryCachesUpdated - item.DescriptionsUpdated);
@@ -374,6 +379,8 @@ namespace RvtParamSwapper.App.UI
 
         public BatchItemResult Item { get; }
         public string FileName { get; }
+        public string OutputFileName { get; }
+        public string FileDisplay { get; }
         public string Status => Item.Status;
         public int GuidReplacementsCount { get; }
         public int RenamedCount => Item.RenamedCount;

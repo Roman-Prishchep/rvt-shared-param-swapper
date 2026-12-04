@@ -38,7 +38,7 @@ Standalone, zero-install Windows desktop tool for batch-replacing **Shared Param
 
 ## Quick Start (End Users)
 
-1. Download `RvtParamSwapper_v1.0.1_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
+1. Download `RvtParamSwapper_v1.0.2_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
 2. Launch `RvtParamSwapper.exe`.
 
 > [!WARNING]
@@ -79,7 +79,7 @@ The desktop application (`RvtParamSwapper.App`) is organized as a single-screen 
 
 ### Build & Package Portable Release
 ```powershell
-# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.1_win-x64.zip
+# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.2_win-x64.zip
 powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 ```
 

@@ -337,6 +337,7 @@ namespace RvtParamSwapper.Core.Binary
                     int secCount =
                         patchRep.SecondaryCaches.ScheduleFieldsUpdated +
                         patchRep.SecondaryCaches.CombinedScheduleSampleValuesUpdated +
+                        patchRep.SecondaryCaches.CombinedScheduleParamNamesUpdated +
                         patchRep.SecondaryCaches.ScheduleHeaderCellsUpdated +
                         patchRep.SecondaryCaches.TagLabelParamSlotsUpdated +
                         patchRep.SecondaryCaches.TagLabelDisplaySlotsUpdated +
@@ -384,6 +385,7 @@ namespace RvtParamSwapper.Core.Binary
                 catch (OperationCanceledException)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -391,12 +393,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.Cancelled,
                         Status = ToStatusCode(BatchFileStatus.Cancelled),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = "Operation cancelled."
+                        ErrorMessage = "Operation cancelled.",
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (WorksharedModelException ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -404,12 +409,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.SkippedWorkshared,
                         Status = ToStatusCode(BatchFileStatus.SkippedWorkshared),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (GuidCollisionException ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -417,12 +425,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.SkippedCollision,
                         Status = ToStatusCode(BatchFileStatus.SkippedCollision),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (FopGuardException ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     BatchFileStatus kind = ClassifyGuardFailure(ex.Result);
                     report.Items.Add(new BatchItemResult
                     {
@@ -433,12 +444,15 @@ namespace RvtParamSwapper.Core.Binary
                         QuarantinedCount = ex.Result?.SkippedIncompatible.Count ?? 0,
                         SkippedMissingCount = ex.Result?.SkippedMissing.Count ?? 0,
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (MissingTargetGuidException ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -446,12 +460,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.NoMatches,
                         Status = ToStatusCode(BatchFileStatus.NoMatches),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (Exception ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -459,7 +476,9 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.Error,
                         Status = ToStatusCode(BatchFileStatus.Error),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
             }
@@ -568,7 +587,9 @@ namespace RvtParamSwapper.Core.Binary
                         DescriptionsUpdated = syncRep.UpdatedCount,
                         QuarantinedCount = syncRep.SkippedIncompatibleCount,
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        Warnings = syncRep.Warnings
+                        Warnings = syncRep.Warnings,
+                        RevitVersion = syncRep.RevitVersion,
+                        ProfileSource = ResolveProfileSource(syncRep.RevitVersion)
                     });
 
                     progress?.Report(new BatchProgress
@@ -584,6 +605,7 @@ namespace RvtParamSwapper.Core.Binary
                 catch (OperationCanceledException)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -591,12 +613,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.Cancelled,
                         Status = ToStatusCode(BatchFileStatus.Cancelled),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = "Operation cancelled."
+                        ErrorMessage = "Operation cancelled.",
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (WorksharedModelException ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -604,12 +629,15 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.SkippedWorkshared,
                         Status = ToStatusCode(BatchFileStatus.SkippedWorkshared),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
                 catch (Exception ex)
                 {
                     fileSw.Stop();
+                    TryExtractBasicInfoSafe(srcFile, out var ver, out var profSrc);
                     report.Items.Add(new BatchItemResult
                     {
                         SourceFile = srcFile,
@@ -617,7 +645,9 @@ namespace RvtParamSwapper.Core.Binary
                         StatusKind = BatchFileStatus.Error,
                         Status = ToStatusCode(BatchFileStatus.Error),
                         DurationMs = fileSw.ElapsedMilliseconds,
-                        ErrorMessage = ex.Message
+                        ErrorMessage = ex.Message,
+                        RevitVersion = ver,
+                        ProfileSource = profSrc
                     });
                 }
             }
@@ -666,6 +696,46 @@ namespace RvtParamSwapper.Core.Binary
             }
 
             return candidate;
+        }
+
+        private static void TryExtractBasicInfoSafe(
+            string srcFile,
+            out string? revitVersion,
+            out string profileSource)
+        {
+            revitVersion = null;
+            profileSource = RevitProfileSource.BuiltIn.ToString();
+            try
+            {
+                if (!File.Exists(srcFile))
+                {
+                    return;
+                }
+                OleContainerSummary summary = OleStreamManager.InspectContainer(srcFile);
+                revitVersion = summary.BasicFileInfo?.RevitVersion;
+                profileSource = ResolveProfileSource(revitVersion);
+            }
+            catch
+            {
+                // Best-effort metadata extraction on failure path
+            }
+        }
+
+        private static string ResolveProfileSource(string? revitVersion)
+        {
+            int? revitYear = RvtParamBinaryInspector.ParseRevitYear(revitVersion);
+            if (revitYear.HasValue)
+            {
+                if (RevitVersionProfileRegistry.TryGetProfile(revitYear.Value, out var prof) && prof != null)
+                {
+                    return prof.Source.ToString();
+                }
+                if (revitYear.Value > RevitVersionProfileRegistry.MaxBuiltInRevitYear)
+                {
+                    return "Uncalibrated";
+                }
+            }
+            return RevitProfileSource.BuiltIn.ToString();
         }
 
         private static BatchFileStatus ClassifyGuardFailure(GuardResult? result)

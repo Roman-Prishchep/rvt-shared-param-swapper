@@ -6,12 +6,12 @@
     2. Runs full xUnit test suite (`dotnet test dotnet/RvtParamSwapper.sln -c Release`).
     3. Builds RvtParamSwapper.App (net48, single-file standalone).
     4. Stages clean single-file portable directory `dist/RvtParamSwapper/` (RvtParamSwapper.exe, README.txt, README_RU.txt — all dependencies embedded; CLI excluded from end-user release).
-    5. Creates `dist/RvtParamSwapper_v1.0.1_win-x64.zip` and prints size + SHA-256.
+    5. Creates `dist/RvtParamSwapper_v1.0.2_win-x64.zip` and prints size + SHA-256.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
     [switch]$SkipTests
 )
 

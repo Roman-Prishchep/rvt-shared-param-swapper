@@ -38,7 +38,7 @@
 
 ## Быстрый старт (для BIM-специалистов)
 
-1. Скачайте `RvtParamSwapper_v1.0.1_win-x64.zip` из раздела [Releases](../../releases) и распакуйте `RvtParamSwapper.exe` в любую папку.
+1. Скачайте `RvtParamSwapper_v1.0.2_win-x64.zip` из раздела [Releases](../../releases) и распакуйте `RvtParamSwapper.exe` в любую папку.
 2. Запустите `RvtParamSwapper.exe`.
 
 > [!WARNING]
@@ -84,7 +84,7 @@
 
 ### Сборка портативного релиза
 ```powershell
-# Прогон тестов xUnit (net48 + net8.0), сборка single-file RvtParamSwapper.exe и упаковка dist/RvtParamSwapper_v1.0.1_win-x64.zip
+# Прогон тестов xUnit (net48 + net8.0), сборка single-file RvtParamSwapper.exe и упаковка dist/RvtParamSwapper_v1.0.2_win-x64.zip
 powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 ```
 

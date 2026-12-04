@@ -1290,6 +1290,41 @@ namespace RvtParamSwapper.App.UI
                 SkipIncompatible = true
             };
 
+            if (!options.DryRun)
+            {
+                var existingOutputs = files
+                    .Select(f => BatchRunner.ResolveOutputPath(f, outDir, commonRoot))
+                    .Where(File.Exists)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (existingOutputs.Count > 0)
+                {
+                    string sampleNames = string.Join("\n", existingOutputs.Take(3).Select(p => $"• {Path.GetFileName(p)}"));
+                    if (existingOutputs.Count > 3)
+                    {
+                        sampleNames += $"\n• ... (+{existingOutputs.Count - 3} more)";
+                    }
+
+                    MessageBoxResult overwriteConfirm = MessageBox.Show(
+                        this,
+                        $"{existingOutputs.Count} output file(s) already exist in:\n{outDir}\n\n" +
+                        $"{sampleNames}\n\n" +
+                        "Continuing will overwrite those existing files with fresh copies patched from the original source models.\n" +
+                        "If you want to apply further edits to an already patched file, select that patched file as the input model or choose another Output Folder.\n\n" +
+                        "Overwrite existing output file(s)?",
+                        Title,
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+
+                    if (overwriteConfirm != MessageBoxResult.Yes)
+                    {
+                        return;
+                    }
+                }
+            }
+
             _batchCts?.Cancel();
             _batchCts = new CancellationTokenSource();
             var ct = _batchCts.Token;

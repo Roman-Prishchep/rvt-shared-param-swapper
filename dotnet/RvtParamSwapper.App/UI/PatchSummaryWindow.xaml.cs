@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,6 +15,8 @@ namespace RvtParamSwapper.App.UI
     {
         private readonly BatchReport _report;
         private readonly string? _quarantineReportPath;
+        private string? _batchReportPath;
+        private string _copyDetailsPayload = string.Empty;
 
         public PatchSummaryWindow(
             BatchReport report,
@@ -29,13 +33,40 @@ namespace RvtParamSwapper.App.UI
         {
             GridBatchResults.ItemsSource = _report.Items.Select(i => new BatchItemRowViewModel(i)).ToList();
 
-            if (_report.ErrorCount > 0 || _report.CancelledCount > 0)
+            bool hasWarningsOrSkips =
+                _report.SkippedCollisionCount > 0 ||
+                _report.SkippedWorksharedCount > 0 ||
+                _report.SkippedIncompatibleCount > 0 ||
+                _report.CancelledCount > 0;
+
+            if (_report.ErrorCount > 0)
+            {
+                SummaryBanner.Background = new SolidColorBrush(Color.FromRgb(254, 226, 226));
+                SummaryBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+                TxtHeadline.Foreground = new SolidColorBrush(Color.FromRgb(153, 27, 27));
+                TxtHeadline.Text =
+                    $"Batch Failed — {_report.ErrorCount} error(s), {_report.PatchedCount}/{_report.TotalFiles} patched";
+            }
+            else if (hasWarningsOrSkips)
             {
                 SummaryBanner.Background = new SolidColorBrush(Color.FromRgb(254, 243, 199));
                 SummaryBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 211, 77));
                 TxtHeadline.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+
+                var reasons = new List<string>();
+                if (_report.SkippedCollisionCount > 0) reasons.Add($"{_report.SkippedCollisionCount} collision");
+                if (_report.SkippedWorksharedCount > 0) reasons.Add($"{_report.SkippedWorksharedCount} workshared");
+                if (_report.SkippedIncompatibleCount > 0) reasons.Add($"{_report.SkippedIncompatibleCount} incompatible");
+                if (_report.CancelledCount > 0) reasons.Add($"{_report.CancelledCount} cancelled");
                 TxtHeadline.Text =
-                    $"Batch Completed — {_report.PatchedCount}/{_report.TotalFiles} patched, {_report.ErrorCount} error(s)";
+                    $"Batch Completed with Warnings — {_report.PatchedCount}/{_report.TotalFiles} patched ({string.Join(", ", reasons)})";
+            }
+            else if (_report.PatchedCount == 0)
+            {
+                SummaryBanner.Background = new SolidColorBrush(Color.FromRgb(254, 243, 199));
+                SummaryBanner.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 211, 77));
+                TxtHeadline.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                TxtHeadline.Text = $"No files modified — 0/{_report.TotalFiles} patched";
             }
             else
             {
@@ -45,10 +76,84 @@ namespace RvtParamSwapper.App.UI
                 TxtHeadline.Text = $"Done! {_report.PatchedCount}/{_report.TotalFiles} copies patched — Verified ✓";
             }
 
-            TxtSubline.Text =
-                $"Duration: {_report.DurationMs} ms   |   " +
-                $"Output: {_report.OutputDirectory}   |   " +
-                $"No matches: {_report.NoMatchesCount}   |   Skipped incompatible: {_report.SkippedIncompatibleCount}";
+            var sublineParts = new List<string>
+            {
+                $"Duration: {_report.DurationMs} ms",
+                $"Output: {_report.OutputDirectory}",
+                $"No matches: {_report.NoMatchesCount}",
+                $"Skipped incompatible: {_report.SkippedIncompatibleCount}"
+            };
+            if (_report.SkippedCollisionCount > 0) sublineParts.Add($"Collisions: {_report.SkippedCollisionCount}");
+            if (_report.SkippedWorksharedCount > 0) sublineParts.Add($"Workshared: {_report.SkippedWorksharedCount}");
+            if (_report.ErrorCount > 0) sublineParts.Add($"Errors: {_report.ErrorCount}");
+            TxtSubline.Text = string.Join("   |   ", sublineParts);
+
+            var issueItems = _report.Items
+                .Where(i => i.StatusKind == BatchFileStatus.Error ||
+                            i.StatusKind == BatchFileStatus.SkippedCollision ||
+                            i.StatusKind == BatchFileStatus.SkippedWorkshared ||
+                            i.StatusKind == BatchFileStatus.SkippedIncompatible ||
+                            !string.IsNullOrWhiteSpace(i.ErrorMessage))
+                .ToList();
+
+            var issueLines = new List<string>();
+            foreach (var item in issueItems)
+            {
+                string fileName = Path.GetFileName(item.SourceFile);
+                string verTag = string.IsNullOrWhiteSpace(item.RevitVersion) ? string.Empty : $" (Revit {item.RevitVersion})";
+                string detail = string.IsNullOrWhiteSpace(item.ErrorMessage) ? "No additional details." : item.ErrorMessage!;
+                string collisionTag = string.Empty;
+                if (item.StatusKind == BatchFileStatus.SkippedCollision)
+                {
+                    bool isHist = detail.IndexOf("GUID_COLLISION_HISTORICAL", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                  detail.IndexOf("historical", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool isAct = detail.IndexOf("GUID_COLLISION_ACTIVE", StringComparison.OrdinalIgnoreCase) >= 0;
+                    collisionTag = isHist && !isAct
+                        ? " [Historical GUID collision]"
+                        : " [Active GUID collision]";
+                }
+                issueLines.Add($"{fileName}{verTag} [{item.Status}]{collisionTag}: {detail}");
+            }
+
+            if (issueLines.Count > 0)
+            {
+                if (_report.ErrorCount > 0)
+                {
+                    ErrorDetailsPanel.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242));
+                    ErrorDetailsPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+                    TxtErrorDetailsHeader.Foreground = new SolidColorBrush(Color.FromRgb(153, 27, 27));
+                    TxtErrorDetails.Foreground = new SolidColorBrush(Color.FromRgb(127, 29, 29));
+                }
+                else
+                {
+                    ErrorDetailsPanel.Background = new SolidColorBrush(Color.FromRgb(255, 251, 235));
+                    ErrorDetailsPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 211, 77));
+                    TxtErrorDetailsHeader.Foreground = new SolidColorBrush(Color.FromRgb(146, 64, 14));
+                    TxtErrorDetails.Foreground = new SolidColorBrush(Color.FromRgb(120, 53, 15));
+                }
+
+                TxtErrorDetails.Text = string.Join(Environment.NewLine, issueLines);
+                ErrorDetailsPanel.Visibility = Visibility.Visible;
+            }
+
+            bool hasAnyWarnings = _report.Items.Any(i => i.Warnings.Count > 0);
+            if (issueLines.Count > 0 || hasAnyWarnings || hasWarningsOrSkips || _report.ErrorCount > 0)
+            {
+                _copyDetailsPayload = BuildCopyDetailsPayload(issueLines);
+                BtnCopyDetails.Visibility = Visibility.Visible;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_report.OutputDirectory) && Directory.Exists(_report.OutputDirectory))
+            {
+                string mdReport = Path.Combine(_report.OutputDirectory, "batch_report.md");
+                string jsonReport = Path.Combine(_report.OutputDirectory, "batch_report.json");
+                if (File.Exists(mdReport)) _batchReportPath = mdReport;
+                else if (File.Exists(jsonReport)) _batchReportPath = jsonReport;
+                if (!string.IsNullOrWhiteSpace(_batchReportPath))
+                {
+                    BtnOpenReport.Visibility = Visibility.Visible;
+                }
+            }
 
             bool anyUserCalibrated = _report.Items.Any(i =>
                 string.Equals(i.ProfileSource, "UserCalibrated", StringComparison.OrdinalIgnoreCase) ||
@@ -70,6 +175,41 @@ namespace RvtParamSwapper.App.UI
             }
         }
 
+        private string BuildCopyDetailsPayload(List<string> issueLines)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(TxtHeadline.Text);
+            sb.AppendLine(TxtSubline.Text);
+            var versions = _report.Items
+                .Select(i => i.RevitVersion)
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (versions.Count > 0)
+            {
+                sb.AppendLine($"Revit Version(s): {string.Join(", ", versions)}");
+            }
+            if (issueLines.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Details:");
+                foreach (string line in issueLines)
+                {
+                    sb.AppendLine($"- {line}");
+                }
+            }
+            foreach (var item in _report.Items.Where(i => i.Warnings.Count > 0))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"Warnings for {Path.GetFileName(item.SourceFile)}:");
+                foreach (string w in item.Warnings)
+                {
+                    sb.AppendLine($"- {w}");
+                }
+            }
+            return sb.ToString().TrimEnd();
+        }
+
         private void BtnStatusDetail_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is BatchItemRowViewModel row)
@@ -83,6 +223,23 @@ namespace RvtParamSwapper.App.UI
             if (!string.IsNullOrWhiteSpace(_report.OutputDirectory) && Directory.Exists(_report.OutputDirectory))
             {
                 Process.Start(new ProcessStartInfo(_report.OutputDirectory) { UseShellExecute = true });
+            }
+        }
+
+        private void BtnOpenReport_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrWhiteSpace(_batchReportPath) && File.Exists(_batchReportPath))
+            {
+                Process.Start(new ProcessStartInfo(_batchReportPath) { UseShellExecute = true });
+            }
+        }
+
+        private void BtnCopyDetails_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrWhiteSpace(_copyDetailsPayload))
+            {
+                Clipboard.SetText(_copyDetailsPayload);
+                BtnCopyDetails.Content = "Copied ✓";
             }
         }
 
