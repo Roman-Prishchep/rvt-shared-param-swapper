@@ -145,6 +145,18 @@ namespace RvtParamSwapper.App.UI
         public ObservableCollection<CandidateOption> Candidates { get; }
         public MappingEntry? PendingImportedEntry { get; set; }
 
+        public bool IsProcessedInSession { get; private set; }
+        public string? ProcessedTooltip { get; private set; }
+        public string TargetGuid => SelectedCandidate?.Parameter?.Guid ?? string.Empty;
+
+        public void SetProcessedMarker(ProcessedParameterInfo? info)
+        {
+            IsProcessedInSession = info != null;
+            ProcessedTooltip = info?.TooltipText;
+            OnPropertyChanged(nameof(IsProcessedInSession));
+            OnPropertyChanged(nameof(ProcessedTooltip));
+        }
+
         public string GuidAndGroupDisplay
         {
             get
@@ -214,6 +226,7 @@ namespace RvtParamSwapper.App.UI
                     _selectedCandidate = value;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(TargetSortKey));
+                    OnPropertyChanged(nameof(TargetGuid));
                     _onChanged(this);
                 }
             }
@@ -224,6 +237,7 @@ namespace RvtParamSwapper.App.UI
             _selectedCandidate = value;
             OnPropertyChanged(nameof(SelectedCandidate));
             OnPropertyChanged(nameof(TargetSortKey));
+            OnPropertyChanged(nameof(TargetGuid));
         }
 
         public MappingRowEvaluation Evaluation => _evaluation;

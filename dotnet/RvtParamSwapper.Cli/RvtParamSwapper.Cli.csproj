@@ -9,9 +9,9 @@
     <RootNamespace>RvtParamSwapper.Cli</RootNamespace>
     <!-- Google Drive virtual FS rejects MemoryMappedFile PE resource updates in CreateAppHost on net8.0; net48 still emits .exe natively -->
     <UseAppHost Condition="'$(TargetFramework)' == 'net8.0'">false</UseAppHost>
-    <Version>1.0.2</Version>
-    <AssemblyVersion>1.0.2.0</AssemblyVersion>
-    <FileVersion>1.0.2.0</FileVersion>
+    <Version>1.0.3</Version>
+    <AssemblyVersion>1.0.3.0</AssemblyVersion>
+    <FileVersion>1.0.3.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">

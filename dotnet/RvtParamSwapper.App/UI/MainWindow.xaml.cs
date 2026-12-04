@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using RvtParamSwapper.App.Services;
@@ -67,7 +68,7 @@ namespace RvtParamSwapper.App.UI
                     "(Schedule column headers, tag label previews, and non-empty Shared Parameter File descriptions are always updated automatically.)"),
                 ["OutputFolder"] = (
                     "Output Folder (Copy-Only Safety)",
-                    "Folder where patched copies and batch reports (batch_report.json / batch_report.md) will be created. Original files stay untouched.")
+                    "Folder where each run writes patched copies (preserving original filenames) and batch reports into a fresh sequential subfolder (Pass_01, Pass_02, ...). Original files remain untouched.")
             };
 
         private static string ResolveAppVersion()
@@ -81,7 +82,7 @@ namespace RvtParamSwapper.App.UI
                     : attr.InformationalVersion;
             }
             var ver = typeof(MainWindow).Assembly.GetName().Version;
-            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.1";
+            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.3";
         }
 
         private AppSettings _settings;
@@ -93,7 +94,7 @@ namespace RvtParamSwapper.App.UI
         private int? _calibrationTargetYear;
         private string? _calibrationTargetModelPath;
 
-        private readonly List<string> _loadedPaths = new List<string>();
+        private readonly IterativePassSession _session = new IterativePassSession();
         private readonly ObservableCollection<LoadedModelRowViewModel> _loadedFiles = new ObservableCollection<LoadedModelRowViewModel>();
 
         private ProjectSnapshot? _currentSnapshot;
@@ -198,6 +199,16 @@ namespace RvtParamSwapper.App.UI
 
         #region File Loading & Scanning
 
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control && e.Key == Key.F)
+            {
+                TxtMappingSearch.Focus();
+                TxtMappingSearch.SelectAll();
+                e.Handled = true;
+            }
+        }
+
         private void Window_PreviewDragOver(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -279,7 +290,7 @@ namespace RvtParamSwapper.App.UI
             if (_isScanning || _isBatchRunning) return;
             if (sender is Button btn && btn.Tag is string pathToRemove)
             {
-                _loadedPaths.RemoveAll(p => string.Equals(p, pathToRemove, StringComparison.OrdinalIgnoreCase));
+                _session.RemoveOriginal(pathToRemove);
                 FilesListPopup.IsOpen = false;
                 await RescanLoadedPathsAsync();
             }
@@ -289,12 +300,13 @@ namespace RvtParamSwapper.App.UI
         {
             if (_isScanning || _isBatchRunning) return;
             _scanCts?.Cancel();
-            _loadedPaths.Clear();
+            _session.Clear();
             _loadedFiles.Clear();
             _currentSnapshot = null;
             _crossFileConflictsCount = 0;
             _projectByGuid.Clear();
             _rows.Clear();
+            TxtMappingSearch.Clear();
 
             EmptyDropZonePanel.Visibility = Visibility.Visible;
             LoadedSummaryPanel.Visibility = Visibility.Collapsed;
@@ -313,28 +325,26 @@ namespace RvtParamSwapper.App.UI
         private async Task AddAndScanPathsAsync(IEnumerable<string> newPaths)
         {
             bool anyAdded = false;
-            var existing = new HashSet<string>(_loadedPaths, StringComparer.OrdinalIgnoreCase);
             foreach (string raw in newPaths)
             {
                 if (string.IsNullOrWhiteSpace(raw) || !File.Exists(raw)) continue;
                 string full = Path.GetFullPath(raw);
                 if (!SupportedModelExtensions.Contains(Path.GetExtension(full))) continue;
-                if (existing.Add(full))
+                if (_session.AddOriginal(full))
                 {
-                    _loadedPaths.Add(full);
                     anyAdded = true;
                 }
             }
 
-            if (anyAdded || _loadedFiles.Count != _loadedPaths.Count)
+            if (anyAdded || _loadedFiles.Count != _session.OriginalPaths.Count)
             {
                 await RescanLoadedPathsAsync();
             }
         }
 
-        private async Task RescanLoadedPathsAsync()
+        private async Task RescanLoadedPathsAsync(bool preserveSelections = true)
         {
-            if (_loadedPaths.Count == 0)
+            if (_session.OriginalPaths.Count == 0)
             {
                 BtnClearFiles_Click(this, new RoutedEventArgs());
                 return;
@@ -352,10 +362,11 @@ namespace RvtParamSwapper.App.UI
             BtnCalibrateVersion.Visibility = Visibility.Collapsed;
             EmptyDropZonePanel.Visibility = Visibility.Collapsed;
             LoadedSummaryPanel.Visibility = Visibility.Visible;
-            TxtScanStatus.Text = $"Scanning {_loadedPaths.Count} file(s)...";
+            TxtScanStatus.Text = $"Scanning {_session.OriginalPaths.Count} file(s)...";
             UpdateActionButtonsState();
 
-            var pathsCopy = _loadedPaths.ToList();
+            var pairs = _session.GetEffectiveFilePairs();
+            var effectivePaths = pairs.Select(p => p.EffectivePath).ToList();
             var progress = new Progress<(int Current, int Total, string Message)>(p =>
             {
                 TxtScanStatus.Text = p.Message;
@@ -364,8 +375,27 @@ namespace RvtParamSwapper.App.UI
             try
             {
                 var aggResult = await Task.Run(
-                    () => MultiModelParameterAggregator.AggregateFiles(pathsCopy, includeHistorical: false, progress, ct),
+                    () => MultiModelParameterAggregator.AggregateFiles(effectivePaths, includeHistorical: false, progress, ct),
                     ct);
+
+                var origByEffective = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in pairs)
+                {
+                    origByEffective[Path.GetFullPath(pair.EffectivePath)] = pair.OriginalPath;
+                }
+                for (int i = 0; i < aggResult.Files.Count; i++)
+                {
+                    var summary = aggResult.Files[i];
+                    string fullSummaryPath = Path.GetFullPath(summary.FilePath);
+                    if (origByEffective.TryGetValue(fullSummaryPath, out var origPath))
+                    {
+                        summary.FilePath = origPath;
+                    }
+                    else if (i < pairs.Count)
+                    {
+                        summary.FilePath = pairs[i].OriginalPath;
+                    }
+                }
 
                 _currentSnapshot = aggResult.Snapshot;
                 _crossFileConflictsCount = aggResult.CrossFileConflictsCount;
@@ -377,7 +407,7 @@ namespace RvtParamSwapper.App.UI
                 }
 
                 UpdateLoadedFilesSummaryDisplay(aggResult);
-                RebuildMappingRowsFromSnapshot(aggResult.Snapshot);
+                RebuildMappingRowsFromSnapshot(aggResult.Snapshot, preserveSelections);
 
                 if (aggResult.Warnings.Count > 0 || aggResult.CrossFileConflictsCount > 0)
                 {
@@ -398,9 +428,9 @@ namespace RvtParamSwapper.App.UI
                 UpdateContextualVersionBanner(aggResult);
 
                 // Suggest sensible default Output Folder if current folder hasn't been customized yet or still doesn't exist
-                if (string.IsNullOrWhiteSpace(TxtOutputFolder.Text) && pathsCopy.Count > 0 && string.IsNullOrWhiteSpace(_settings.LastOutputDirectory))
+                if (string.IsNullOrWhiteSpace(TxtOutputFolder.Text) && _session.OriginalPaths.Count > 0 && string.IsNullOrWhiteSpace(_settings.LastOutputDirectory))
                 {
-                    string? baseDir = Path.GetDirectoryName(pathsCopy[0]);
+                    string? baseDir = Path.GetDirectoryName(_session.OriginalPaths[0]);
                     if (!string.IsNullOrWhiteSpace(baseDir))
                     {
                         TxtOutputFolder.Text = Path.Combine(baseDir!, "_patched_output");
@@ -418,7 +448,7 @@ namespace RvtParamSwapper.App.UI
                 _crossFileConflictsCount = 0;
                 _projectByGuid.Clear();
                 _rows.Clear();
-                TxtFilesSummary.Text = $"{_loadedPaths.Count} file(s) — Unsupported Revit version ▾";
+                TxtFilesSummary.Text = $"{_session.OriginalPaths.Count} file(s) — Unsupported Revit version ▾";
                 BannerModelWarnings.Visibility = Visibility.Collapsed;
                 BannerVersionNotice.Background = new SolidColorBrush(Color.FromRgb(254, 242, 242));
                 BannerVersionNotice.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 165, 165));
@@ -517,7 +547,7 @@ namespace RvtParamSwapper.App.UI
             {
                 Owner = this
             };
-            if (win.ShowDialog() == true && _loadedPaths.Count > 0)
+            if (win.ShowDialog() == true && _session.OriginalPaths.Count > 0)
             {
                 await RescanLoadedPathsAsync();
             }
@@ -579,14 +609,16 @@ namespace RvtParamSwapper.App.UI
 
         #region Mapping Grid & Evaluation
 
-        private void RebuildMappingRowsFromSnapshot(ProjectSnapshot snapshot)
+        private void RebuildMappingRowsFromSnapshot(ProjectSnapshot snapshot, bool preserveSelections = true)
         {
-            var previousSelections = _rows
-                .Where(r => r.SelectedCandidate?.Parameter != null && GuidNormalizer.TryNormalize(r.ProjectParam.Guid, out _))
-                .ToDictionary(
-                    r => GuidNormalizer.Normalize(r.ProjectParam.Guid),
-                    r => r.SelectedCandidate!.Parameter!.Guid,
-                    StringComparer.Ordinal);
+            var previousSelections = preserveSelections
+                ? _rows
+                    .Where(r => r.SelectedCandidate?.Parameter != null && GuidNormalizer.TryNormalize(r.ProjectParam.Guid, out _))
+                    .ToDictionary(
+                        r => GuidNormalizer.Normalize(r.ProjectParam.Guid),
+                        r => r.SelectedCandidate!.Parameter!.Guid,
+                        StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
 
             _isSuppressingRowChanges = true;
             try
@@ -600,12 +632,17 @@ namespace RvtParamSwapper.App.UI
                     {
                         _projectByGuid[norm] = p;
                     }
-                    _rows.Add(new MappingRowViewModel(p, OnRowSelectionChanged));
+                    var row = new MappingRowViewModel(p, OnRowSelectionChanged);
+                    if (_session.TryGetProcessedInfo(p.Guid, out var procInfo))
+                    {
+                        row.SetProcessedMarker(procInfo);
+                    }
+                    _rows.Add(row);
                 }
 
                 PopulateCandidatesOnAllRows();
 
-                if (_fopDocument != null && previousSelections.Count > 0)
+                if (preserveSelections && _fopDocument != null && previousSelections.Count > 0)
                 {
                     foreach (var row in _rows)
                     {
@@ -785,23 +822,38 @@ namespace RvtParamSwapper.App.UI
             if (!modeMatch) return false;
 
             string search = (TxtMappingSearch.Text ?? string.Empty).Trim();
-            if (search.Length == 0) return true;
-
-            return ContainsIgnoreCase(row.ProjectParam.Name, search)
-                || ContainsIgnoreCase(row.ProjectParam.Guid, search)
-                || ContainsIgnoreCase(row.ProjectParam.TypeDisplay, search)
-                || ContainsIgnoreCase(row.TargetSortKey, search)
-                || ContainsIgnoreCase(row.StatusLabel, search);
+            return ParameterSearchMatcher.Matches(
+                search,
+                row.ProjectParam.Name,
+                row.ProjectParam.Guid,
+                row.ProjectParam.TypeDisplay,
+                row.ProjectParam.GroupName,
+                row.TargetSortKey,
+                row.TargetGuid,
+                row.StatusLabel);
         }
-
-        private static bool ContainsIgnoreCase(string? text, string needle) =>
-            !string.IsNullOrEmpty(text) && text!.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
 
         private void MappingFilter_Changed(object sender, EventArgs e)
         {
             if (_rowsView != null)
             {
                 _rowsView.Refresh();
+                RefreshMappingSummaryText();
+            }
+        }
+
+        private void BtnClearMappingSearch_Click(object sender, RoutedEventArgs e)
+        {
+            TxtMappingSearch.Clear();
+            TxtMappingSearch.Focus();
+        }
+
+        private void TxtMappingSearch_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && !string.IsNullOrEmpty(TxtMappingSearch.Text))
+            {
+                TxtMappingSearch.Clear();
+                e.Handled = true;
             }
         }
 
@@ -822,6 +874,12 @@ namespace RvtParamSwapper.App.UI
             }
 
             int total = _rows.Count;
+            int visibleCount = _rowsView != null ? _rowsView.Cast<object>().Count() : total;
+            string filterMode = (CmbMappingFilter.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All";
+            bool isFiltered = !string.IsNullOrWhiteSpace(TxtMappingSearch.Text) ||
+                              !string.Equals(filterMode, "All", StringComparison.Ordinal);
+            string prefix = isFiltered ? $"Showing {visibleCount} of {total}   |   " : string.Empty;
+
             int ready = _rows.Count(r => r.IsExportable);
             int guidSwap = _rows.Count(r => r.IsExportable && r.Scenario == MappingScenario.GuidOnly);
             int renameOnly = _rows.Count(r => r.IsExportable && r.Scenario == MappingScenario.RenameOnly);
@@ -832,7 +890,7 @@ namespace RvtParamSwapper.App.UI
             int errors = _rows.Count(r => r.HasError);
 
             TxtMappingSummary.Text =
-                $"Total: {total}   |   Ready: {ready} (GUID: {guidSwap}, Rename: {renameOnly}, GUID+Name: {guidAndName}, Desc: {descOnly})   |   " +
+                $"{prefix}Total: {total}   |   Ready: {ready} (GUID: {guidSwap}, Rename: {renameOnly}, GUID+Name: {guidAndName}, Desc: {descOnly})   |   " +
                 $"Already Matches: {already}   |   Unassigned: {unassigned}   |   Errors: {errors}";
         }
 
@@ -1098,7 +1156,7 @@ namespace RvtParamSwapper.App.UI
             var spec = new MappingSpec
             {
                 SchemaVersion = "1.0",
-                SourceProject = _loadedPaths.Count == 1 ? Path.GetFileName(_loadedPaths[0]) : $"{_loadedPaths.Count} files",
+                SourceProject = _session.OriginalPaths.Count == 1 ? Path.GetFileName(_session.OriginalPaths[0]) : $"{_session.OriginalPaths.Count} files",
                 RevitVersion = _currentSnapshot?.RevitVersion,
                 TargetFopPath = _currentFopPath,
                 Options = new MappingOptions
@@ -1122,7 +1180,7 @@ namespace RvtParamSwapper.App.UI
                     OldName = row.ProjectParam.Name,
                     NewName = target.Name,
                     DataType = row.ProjectParam.FopDataType,
-                    ElementId = _loadedPaths.Count <= 1 ? row.ProjectParam.ElementId : (long?)null,
+                    ElementId = _session.OriginalPaths.Count <= 1 ? row.ProjectParam.ElementId : (long?)null,
                     PatchName = row.Evaluation.PatchName
                 });
             }
@@ -1165,7 +1223,8 @@ namespace RvtParamSwapper.App.UI
         private void UpdateActionButtonsState()
         {
             bool busy = _isScanning || _isBatchRunning;
-            bool hasModels = _loadedPaths.Count > 0;
+            int fileCount = _session.OriginalPaths.Count;
+            bool hasModels = fileCount > 0;
             bool hasFop = _fopDocument != null;
 
             int readyCount = _rows.Count(r => r.IsExportable);
@@ -1186,10 +1245,10 @@ namespace RvtParamSwapper.App.UI
             BtnExportMapping.IsEnabled = !busy && readyCount > 0 && errorCount == 0;
             BtnClearMappings.IsEnabled = !busy && hasSelection;
 
-            string copyNoun = _loadedPaths.Count == 1 ? "Copy" : "Copies";
+            string copyNoun = fileCount == 1 ? "Copy" : "Copies";
             string paramNoun = readyCount == 1 ? "param" : "params";
             BtnPatchCopies.Content = hasModels
-                ? $"Patch {_loadedPaths.Count} {copyNoun} ({readyCount} {paramNoun})"
+                ? $"Patch {fileCount} {copyNoun} ({readyCount} {paramNoun})"
                 : "Patch Copies";
 
             bool canRun = !busy && !_hasUnsupportedVersionError && hasModels && readyCount > 0 && errorCount == 0 && hasOutputDir;
@@ -1221,7 +1280,7 @@ namespace RvtParamSwapper.App.UI
             }
             else
             {
-                BtnPatchCopies.ToolTip = $"Creates patched copies of all {_loadedPaths.Count} file(s) in '{TxtOutputFolder.Text}'. Original files remain untouched.";
+                BtnPatchCopies.ToolTip = $"Creates patched copies of all {fileCount} file(s) in '{TxtOutputFolder.Text}'. Original files remain untouched.";
             }
         }
 
@@ -1272,8 +1331,29 @@ namespace RvtParamSwapper.App.UI
                 return;
             }
 
-            var files = _loadedPaths.ToList();
+            var files = _session.OriginalPaths.ToList();
             string? commonRoot = ComputeCommonDirectory(files);
+            var (passNumber, passOutDir) = BatchRunner.AllocateNextPassDirectory(outDir);
+            var batchInputs = _session.BuildBatchInputs(passOutDir, commonRoot, out var missingWorkingFiles);
+
+            if (missingWorkingFiles.Count > 0)
+            {
+                string sampleMissing = string.Join("\n", missingWorkingFiles.Take(3).Select(p => $"• {p}"));
+                if (missingWorkingFiles.Count > 3)
+                {
+                    sampleMissing += $"\n• ... (+{missingWorkingFiles.Count - 3} more)";
+                }
+
+                MessageBox.Show(
+                    this,
+                    "A working copy from a previous pass was deleted or moved:\n\n" +
+                    $"{sampleMissing}\n\n" +
+                    "Please remove and re-add the affected original model file(s) to start a fresh pass.",
+                    Title,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
 
             var options = new PatchOptions
             {
@@ -1290,41 +1370,6 @@ namespace RvtParamSwapper.App.UI
                 SkipIncompatible = true
             };
 
-            if (!options.DryRun)
-            {
-                var existingOutputs = files
-                    .Select(f => BatchRunner.ResolveOutputPath(f, outDir, commonRoot))
-                    .Where(File.Exists)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                if (existingOutputs.Count > 0)
-                {
-                    string sampleNames = string.Join("\n", existingOutputs.Take(3).Select(p => $"• {Path.GetFileName(p)}"));
-                    if (existingOutputs.Count > 3)
-                    {
-                        sampleNames += $"\n• ... (+{existingOutputs.Count - 3} more)";
-                    }
-
-                    MessageBoxResult overwriteConfirm = MessageBox.Show(
-                        this,
-                        $"{existingOutputs.Count} output file(s) already exist in:\n{outDir}\n\n" +
-                        $"{sampleNames}\n\n" +
-                        "Continuing will overwrite those existing files with fresh copies patched from the original source models.\n" +
-                        "If you want to apply further edits to an already patched file, select that patched file as the input model or choose another Output Folder.\n\n" +
-                        "Overwrite existing output file(s)?",
-                        Title,
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning,
-                        MessageBoxResult.No);
-
-                    if (overwriteConfirm != MessageBoxResult.Yes)
-                    {
-                        return;
-                    }
-                }
-            }
-
             _batchCts?.Cancel();
             _batchCts = new CancellationTokenSource();
             var ct = _batchCts.Token;
@@ -1333,8 +1378,8 @@ namespace RvtParamSwapper.App.UI
             BatchProgressPanel.Visibility = Visibility.Visible;
             BtnCancelBatch.IsEnabled = true;
             PbarBatch.Value = 0;
-            TxtBatchProgress.Text = "Patching copies...";
-            TxtBatchProgress.ToolTip = "Patching copies...";
+            TxtBatchProgress.Text = $"Patching Pass {passNumber}...";
+            TxtBatchProgress.ToolTip = TxtBatchProgress.Text;
             UpdateActionButtonsState();
 
             var progress = new Progress<BatchProgress>(p =>
@@ -1348,12 +1393,21 @@ namespace RvtParamSwapper.App.UI
             {
                 var report = await Task.Run(() =>
                 {
-                    var rep = BatchRunner.Run(files, outDir, spec, options, progress, ct, commonRoot);
-                    rep.SaveReports(outDir);
+                    var rep = BatchRunner.Run(batchInputs, passOutDir, spec, options, progress, ct);
+                    rep.SaveReports(passOutDir);
                     return rep;
                 }, ct);
 
-                string? quarantinePath = FindFirstQuarantineReportPath(report, outDir);
+                bool anyPatched = _session.RecordPassResults(report, spec, passNumber);
+                if (anyPatched)
+                {
+                    TxtBatchProgress.Text = $"Refreshing parameters after Pass {passNumber}...";
+                    TxtBatchProgress.ToolTip = TxtBatchProgress.Text;
+                    PbarBatch.Value = 98;
+                    await RescanLoadedPathsAsync(preserveSelections: false);
+                }
+
+                string? quarantinePath = FindFirstQuarantineReportPath(report, passOutDir);
 
                 var summaryWin = new PatchSummaryWindow(report, quarantinePath)
                 {

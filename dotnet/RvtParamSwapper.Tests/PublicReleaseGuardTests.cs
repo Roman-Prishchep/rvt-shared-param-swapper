@@ -99,7 +99,7 @@ namespace RvtParamSwapper.Tests
                 Path.Combine(root, "schema", "mapping.schema.json")
             };
             string uiDir = Path.Combine(root, "dotnet", "RvtParamSwapper.App", "UI");
-            checkNoFop.AddRange(Directory.GetFiles(uiDir, "*.xaml"));
+            checkNoFop.AddRange(Directory.GetFiles(uiDir, "*.xaml", SearchOption.AllDirectories));
 
             var violations = new List<string>();
             foreach (string path in checkNoFop)
@@ -184,7 +184,7 @@ namespace RvtParamSwapper.Tests
             Assert.True(verMatch.Success, "Could not locate <Version> in RvtParamSwapper.App.csproj.");
             string csprojVerStr = verMatch.Groups[1].Value.Trim();
             Version csprojVer = Version.Parse(csprojVerStr);
-            Assert.True(csprojVer >= new Version(1, 0, 2), $"Expected App version >= 1.0.2, got {csprojVerStr}");
+            Assert.True(csprojVer >= new Version(1, 0, 3), $"Expected App version >= 1.0.3, got {csprojVerStr}");
 
             Version expectedFourPart = new Version(csprojVer.Major, csprojVer.Minor, Math.Max(0, csprojVer.Build), 0);
             var asmVerMatch = Regex.Match(appCsproj, @"<AssemblyVersion>([^<]+)</AssemblyVersion>");

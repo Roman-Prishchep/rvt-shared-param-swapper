@@ -6,12 +6,12 @@
     2. Runs full xUnit test suite (`dotnet test dotnet/RvtParamSwapper.sln -c Release`).
     3. Builds RvtParamSwapper.App (net48, single-file standalone).
     4. Stages clean single-file portable directory `dist/RvtParamSwapper/` (RvtParamSwapper.exe, README.txt, README_RU.txt — all dependencies embedded; CLI excluded from end-user release).
-    5. Creates `dist/RvtParamSwapper_v1.0.2_win-x64.zip` and prints size + SHA-256.
+    5. Creates `dist/RvtParamSwapper_v1.0.3_win-x64.zip` and prints size + SHA-256.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.2",
+    [string]$Version = "1.0.3",
     [switch]$SkipTests
 )
 
@@ -112,8 +112,9 @@ QUICK START (SINGLE-SCREEN 1 -> 2 -> 3 WORKFLOW):
      preserve existing tooltips when the .txt field is empty.
    - Click 'Patch Copies'. Schedule headers (including combined parameters),
      tag label previews, and descriptions are updated automatically.
-   - Original files are NEVER modified; patched copies are written to the
-     output folder (default: <Documents>\RvtParamSwapper_Output).
+   - Original files are NEVER modified; each run saves patched copies (preserving
+     original filenames) and reports into a fresh sequential Pass_01, Pass_02, ...
+     subfolder inside the output folder (default: <Documents>\RvtParamSwapper_Output).
 
 IMPORTANT — REVIT AUDIT & WORKSHARING GATE:
 After patching, open the patched copy in Autodesk Revit via:
@@ -159,7 +160,9 @@ $readmeRuContent = @"
      нужно сохранять существующие подсказки при пустом поле в .txt.
    - Нажмите 'Patch Copies'. Заголовки спецификаций (включая объединённые
      параметры), превью меток марок и описания обновляются автоматически.
-   - Исходные файлы НИКОГДА не изменяются на месте.
+   - Исходные файлы НИКОГДА не изменяются на месте; каждый прогон сохраняет
+     копии с исходными именами и отчёты в новую подпапку Pass_01, Pass_02, ...
+     внутри папки вывода.
 
 ВАЖНО — ПРОВЕРКА В REVIT (AUDIT И ФАЙЛ ХРАНИЛИЩА):
 1. Откройте полученную копию в Autodesk Revit через «Файл -> Открыть» с

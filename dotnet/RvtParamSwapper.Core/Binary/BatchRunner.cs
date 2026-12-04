@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using RvtParamSwapper.Core.Models;
 
@@ -25,6 +26,18 @@ namespace RvtParamSwapper.Core.Binary
         Error
     }
 
+    public sealed class BatchFileInput
+    {
+        /// <summary>Actual file on disk to read (original on Pass 1, or previous pass output on Pass 2+).</summary>
+        public string SourcePath { get; set; } = string.Empty;
+
+        /// <summary>Exact destination path to write inside the current pass output directory.</summary>
+        public string OutputPath { get; set; } = string.Empty;
+
+        /// <summary>Original user-selected file path (for mapping back to session files).</summary>
+        public string? OriginalSourcePath { get; set; }
+    }
+
     public sealed class BatchItemResult
     {
         [JsonPropertyName("source_file")]
@@ -32,6 +45,12 @@ namespace RvtParamSwapper.Core.Binary
 
         [JsonPropertyName("output_file")]
         public string OutputFile { get; set; } = string.Empty;
+
+        [JsonIgnore]
+        public string? OriginalSourceFile { get; set; }
+
+        [JsonIgnore]
+        public HashSet<string> AppliedNewGuids { get; } = new HashSet<string>(StringComparer.Ordinal);
 
         [JsonPropertyName("status")]
         public string Status { get; set; } = string.Empty;
@@ -209,6 +228,37 @@ namespace RvtParamSwapper.Core.Binary
         private static readonly HashSet<string> SupportedExtensions =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".rvt", ".rte", ".rfa" };
 
+        private static readonly Regex PassDirRegex =
+            new Regex(@"^Pass_(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        public static (int PassNumber, string PassDirectory) AllocateNextPassDirectory(string baseOutputDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(baseOutputDirectory))
+            {
+                throw new ArgumentException("Base output directory must not be empty.", nameof(baseOutputDirectory));
+            }
+
+            string fullBase = Path.GetFullPath(baseOutputDirectory);
+            int maxFound = 0;
+
+            if (Directory.Exists(fullBase))
+            {
+                foreach (string dir in Directory.EnumerateDirectories(fullBase))
+                {
+                    string name = Path.GetFileName(dir);
+                    Match m = PassDirRegex.Match(name);
+                    if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n > maxFound)
+                    {
+                        maxFound = n;
+                    }
+                }
+            }
+
+            int nextNumber = maxFound + 1;
+            string passDir = Path.Combine(fullBase, $"Pass_{nextNumber:D2}");
+            return (nextNumber, passDir);
+        }
+
         public static List<string> DiscoverFiles(string inputPath, bool recursive = false)
         {
             if (string.IsNullOrWhiteSpace(inputPath)) throw new ArgumentException("Input path must not be empty.", nameof(inputPath));
@@ -243,6 +293,35 @@ namespace RvtParamSwapper.Core.Binary
             if (string.IsNullOrWhiteSpace(outputDirectory)) throw new ArgumentException("Output directory must not be empty.", nameof(outputDirectory));
             if (mapping == null) throw new ArgumentNullException(nameof(mapping));
 
+            string fullOutDir = Path.GetFullPath(outputDirectory);
+            var batchInputs = new List<BatchFileInput>(inputFiles.Count);
+            for (int i = 0; i < inputFiles.Count; i++)
+            {
+                string srcFile = Path.GetFullPath(inputFiles[i]);
+                string dstFile = ResolveOutputPath(srcFile, fullOutDir, commonRootDirectory);
+                batchInputs.Add(new BatchFileInput
+                {
+                    SourcePath = srcFile,
+                    OutputPath = dstFile,
+                    OriginalSourcePath = srcFile
+                });
+            }
+
+            return Run(batchInputs, fullOutDir, mapping, baseOptions, progress, cancellationToken);
+        }
+
+        public static BatchReport Run(
+            IReadOnlyList<BatchFileInput> inputs,
+            string outputDirectory,
+            MappingSpec mapping,
+            PatchOptions? baseOptions = null,
+            IProgress<BatchProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (inputs == null) throw new ArgumentNullException(nameof(inputs));
+            if (string.IsNullOrWhiteSpace(outputDirectory)) throw new ArgumentException("Output directory must not be empty.", nameof(outputDirectory));
+            if (mapping == null) throw new ArgumentNullException(nameof(mapping));
+
             baseOptions ??= new PatchOptions();
             string fullOutDir = Path.GetFullPath(outputDirectory);
             if (!baseOptions.DryRun)
@@ -258,10 +337,14 @@ namespace RvtParamSwapper.Core.Binary
                 DryRun = baseOptions.DryRun
             };
 
-            for (int i = 0; i < inputFiles.Count; i++)
+            for (int i = 0; i < inputs.Count; i++)
             {
-                string srcFile = Path.GetFullPath(inputFiles[i]);
-                string dstFile = ResolveOutputPath(srcFile, fullOutDir, commonRootDirectory);
+                BatchFileInput input = inputs[i];
+                string srcFile = Path.GetFullPath(input.SourcePath);
+                string dstFile = Path.GetFullPath(input.OutputPath);
+                string origFile = string.IsNullOrWhiteSpace(input.OriginalSourcePath)
+                    ? srcFile
+                    : Path.GetFullPath(input.OriginalSourcePath!);
 
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -269,6 +352,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.Cancelled,
                         Status = "CANCELLED",
                         ErrorMessage = "Cancelled by user before processing started."
@@ -279,11 +363,11 @@ namespace RvtParamSwapper.Core.Binary
                 progress?.Report(new BatchProgress
                 {
                     CurrentFileIndex = i + 1,
-                    TotalFiles = inputFiles.Count,
+                    TotalFiles = inputs.Count,
                     FilePercent = 0.0,
                     CurrentFilePath = srcFile,
                     Stage = "Starting",
-                    Message = $"[{i + 1}/{inputFiles.Count}] Processing {Path.GetFileName(srcFile)}..."
+                    Message = $"[{i + 1}/{inputs.Count}] Processing {Path.GetFileName(srcFile)}..."
                 });
 
                 var fileSw = Stopwatch.StartNew();
@@ -317,7 +401,7 @@ namespace RvtParamSwapper.Core.Binary
                     ? new DirectProgress<PatchProgress>(p => progress.Report(new BatchProgress
                     {
                         CurrentFileIndex = i + 1,
-                        TotalFiles = inputFiles.Count,
+                        TotalFiles = inputs.Count,
                         FilePercent = p.FilePercent > 0.0 ? p.FilePercent : p.PercentComplete,
                         CurrentFilePath = srcFile,
                         Stage = p.Stage,
@@ -350,10 +434,11 @@ namespace RvtParamSwapper.Core.Binary
                         ? BatchFileStatus.NoMatches
                         : (baseOptions.DryRun ? BatchFileStatus.DryRunPassed : BatchFileStatus.Patched);
 
-                    report.Items.Add(new BatchItemResult
+                    var itemResult = new BatchItemResult
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = statusKind,
                         Status = ToStatusCode(statusKind),
                         MatchedCount = matchedCount,
@@ -370,16 +455,60 @@ namespace RvtParamSwapper.Core.Binary
                             : null,
                         RevitVersion = patchRep.RevitVersion,
                         ProfileSource = patchRep.ProfileSource
-                    });
+                    };
+
+                    if (statusKind == BatchFileStatus.Patched || statusKind == BatchFileStatus.DryRunPassed)
+                    {
+                        var skippedOldGuids = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var sm in patchRep.SkippedMissing)
+                        {
+                            if (GuidNormalizer.TryNormalize(sm.OldGuid, out var smNorm))
+                            {
+                                skippedOldGuids.Add(smNorm);
+                            }
+                        }
+                        foreach (var si in patchRep.SkippedIncompatible)
+                        {
+                            if (GuidNormalizer.TryNormalize(si.OldGuid, out var siNorm))
+                            {
+                                skippedOldGuids.Add(siNorm);
+                            }
+                        }
+
+                        foreach (var entry in mapping.Mappings)
+                        {
+                            if (!GuidNormalizer.TryNormalize(entry.OldGuid, out var oldNorm) ||
+                                !GuidNormalizer.TryNormalize(entry.NewGuid, out var newNorm))
+                            {
+                                continue;
+                            }
+
+                            bool hasReplacements =
+                                (patchRep.CountsByMapping.TryGetValue(oldNorm, out var counts) ||
+                                 patchRep.CountsByMapping.TryGetValue(entry.OldGuid, out counts)) &&
+                                counts.Values.Sum() > 0;
+
+                            if (hasReplacements)
+                            {
+                                itemResult.AppliedNewGuids.Add(newNorm);
+                            }
+                            else if (patchRep.DescriptionsUpdated > 0 && !skippedOldGuids.Contains(oldNorm))
+                            {
+                                itemResult.AppliedNewGuids.Add(newNorm);
+                            }
+                        }
+                    }
+
+                    report.Items.Add(itemResult);
 
                     progress?.Report(new BatchProgress
                     {
                         CurrentFileIndex = i + 1,
-                        TotalFiles = inputFiles.Count,
+                        TotalFiles = inputs.Count,
                         FilePercent = 100.0,
                         CurrentFilePath = srcFile,
                         Stage = "Completed",
-                        Message = $"[{i + 1}/{inputFiles.Count}] Finished {Path.GetFileName(srcFile)}."
+                        Message = $"[{i + 1}/{inputs.Count}] Finished {Path.GetFileName(srcFile)}."
                     });
                 }
                 catch (OperationCanceledException)
@@ -390,6 +519,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.Cancelled,
                         Status = ToStatusCode(BatchFileStatus.Cancelled),
                         DurationMs = fileSw.ElapsedMilliseconds,
@@ -406,6 +536,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.SkippedWorkshared,
                         Status = ToStatusCode(BatchFileStatus.SkippedWorkshared),
                         DurationMs = fileSw.ElapsedMilliseconds,
@@ -422,6 +553,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.SkippedCollision,
                         Status = ToStatusCode(BatchFileStatus.SkippedCollision),
                         DurationMs = fileSw.ElapsedMilliseconds,
@@ -439,6 +571,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = kind,
                         Status = ToStatusCode(kind),
                         QuarantinedCount = ex.Result?.SkippedIncompatible.Count ?? 0,
@@ -457,6 +590,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.NoMatches,
                         Status = ToStatusCode(BatchFileStatus.NoMatches),
                         DurationMs = fileSw.ElapsedMilliseconds,
@@ -473,6 +607,7 @@ namespace RvtParamSwapper.Core.Binary
                     {
                         SourceFile = srcFile,
                         OutputFile = dstFile,
+                        OriginalSourceFile = origFile,
                         StatusKind = BatchFileStatus.Error,
                         Status = ToStatusCode(BatchFileStatus.Error),
                         DurationMs = fileSw.ElapsedMilliseconds,

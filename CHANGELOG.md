@@ -5,6 +5,16 @@ All notable changes to **RVT Shared Parameter Swapper** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-04
+
+### Added
+- Seamless multi-pass iterative patching within a single desktop session: each run writes copies with original filenames and batch reports into a fresh sequential `Pass_01`, `Pass_02`, ... subfolder inside the Output Folder without touching original source files or previous passes.
+- Automatic post-pass rescan of patched outputs so the mapping grid immediately reflects updated parameter names/GUIDs/descriptions and clears completed selections for the next iteration.
+- Subtle `★` marker with pass-history tooltip next to already-processed parameters in the mapping grid.
+- Searchable Target Shared Parameter dropdown (`SearchableCandidatePicker`) in every mapping row with instant live partial-match filtering by name, group, or GUID and keyboard navigation (`Down`/`Up`/`Enter`/`Esc`).
+- Prominent main parameter search bar (`Ctrl+F`, quick clear `×`, `Esc` to clear, filtered row counter) powered by `ParameterSearchMatcher` with live partial-match filtering by name and GUID (standard dashed, braced `{...}`, or compact 32-hex) across both project and target parameters.
+- `IterativePassSession` state manager and `BatchRunner.AllocateNextPassDirectory` / `BatchFileInput` overload.
+
 ## [1.0.2] - 2026-12-04
 
 ### Fixed
