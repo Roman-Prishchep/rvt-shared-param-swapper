@@ -6,6 +6,14 @@
 
 # RVT Shared Parameter Swapper (`RvtParamSwapper.exe`)
 
+<p align="center">
+  <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases/latest">
+    <img src="https://img.shields.io/badge/Download_Latest_Release-Windows_x64_(Portable_EXE)-2ea44f?style=for-the-badge&logo=windows&logoColor=white" alt="Download Latest Release (Windows x64 Portable EXE)" />
+  </a>
+  <br />
+  <sub>Free &amp; Open Source (MIT) &bull; Revit 2020&ndash;2027 &bull; No Install Required &bull; <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases">All Releases</a></sub>
+</p>
+
 Standalone, zero-install Windows desktop tool for batch-replacing **Shared Parameters** (GUID, Name, and `DESCRIPTION` tooltips) directly inside closed Autodesk Revit files (`.rvt`, `.rte`, `.rfa`) across **Autodesk Revit 2020–2027** (plus built-in offline calibration for **Revit 2028+**) — **without launching Revit**, without Revit plugins, without Python, and without `.NET 8` runtime dependencies.
 
 > **Supported versions:** Autodesk Revit 2020–2027 (all 8 versions built-in, full Shared Parameter data type coverage) + built-in offline calibration for Revit 2028+. Revit 2019 and earlier are not supported.
@@ -39,7 +47,7 @@ Standalone, zero-install Windows desktop tool for batch-replacing **Shared Param
 
 ## Quick Start (End Users)
 
-1. Download `RvtParamSwapper_v1.0.3_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
+1. Download `RvtParamSwapper_v1.0.4_win-x64.zip` from [Releases](../../releases) and extract `RvtParamSwapper.exe` to any folder.
 2. Launch `RvtParamSwapper.exe`.
 
 > [!WARNING]
@@ -80,7 +88,7 @@ The desktop application (`RvtParamSwapper.App`) is organized as a single-screen 
 
 ### Build & Package Portable Release
 ```powershell
-# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.3_win-x64.zip
+# Runs xUnit tests (net48 + net8.0), builds single-file RvtParamSwapper.exe, and packages dist/RvtParamSwapper_v1.0.4_win-x64.zip
 powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 ```
 

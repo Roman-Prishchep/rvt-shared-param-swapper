@@ -6,6 +6,14 @@
 
 # RVT Shared Parameter Swapper (`RvtParamSwapper.exe`)
 
+<p align="center">
+  <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases/latest">
+    <img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%BF%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D1%8E%D1%8E_%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8E-Windows_x64_(Portable_EXE)-2ea44f?style=for-the-badge&logo=windows&logoColor=white" alt="Скачать последнюю версию (Windows x64 Portable EXE)" />
+  </a>
+  <br />
+  <sub>Бесплатно (MIT) &bull; Revit 2020&ndash;2027 &bull; Без установки &bull; <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases">Все релизы</a></sub>
+</p>
+
 Автономное портативное Windows-приложение для пакетной замены **общих параметров** (GUID, имени и описания `DESCRIPTION`) напрямую в закрытых файлах Autodesk Revit (`.rvt`, `.rte`, `.rfa`) версий **Autodesk Revit 2020–2027** (с встроенной офлайн-калибровкой для **Revit 2028+**) — **без запуска Revit**, без установки плагинов, без Python и без .NET 8 Runtime.
 
 > **Поддерживаемые версии:** Autodesk Revit 2020–2027 (все 8 версий из коробки, полное покрытие типов общих параметров) + встроенная офлайн-калибровка для Revit 2028+. Модели Revit 2019 и более ранних версий не поддерживаются.
@@ -39,7 +47,7 @@
 
 ## Быстрый старт (для BIM-специалистов)
 
-1. Скачайте `RvtParamSwapper_v1.0.3_win-x64.zip` из раздела [Releases](../../releases) и распакуйте `RvtParamSwapper.exe` в любую папку.
+1. Скачайте `RvtParamSwapper_v1.0.4_win-x64.zip` из раздела [Releases](../../releases) и распакуйте `RvtParamSwapper.exe` в любую папку.
 2. Запустите `RvtParamSwapper.exe`.
 
 > [!WARNING]
@@ -85,7 +93,7 @@
 
 ### Сборка портативного релиза
 ```powershell
-# Прогон тестов xUnit (net48 + net8.0), сборка single-file RvtParamSwapper.exe и упаковка dist/RvtParamSwapper_v1.0.3_win-x64.zip
+# Прогон тестов xUnit (net48 + net8.0), сборка single-file RvtParamSwapper.exe и упаковка dist/RvtParamSwapper_v1.0.4_win-x64.zip
 powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 ```
 

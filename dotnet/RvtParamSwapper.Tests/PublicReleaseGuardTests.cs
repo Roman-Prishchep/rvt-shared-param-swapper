@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Xunit;
 
 namespace RvtParamSwapper.Tests
@@ -184,7 +185,7 @@ namespace RvtParamSwapper.Tests
             Assert.True(verMatch.Success, "Could not locate <Version> in RvtParamSwapper.App.csproj.");
             string csprojVerStr = verMatch.Groups[1].Value.Trim();
             Version csprojVer = Version.Parse(csprojVerStr);
-            Assert.True(csprojVer >= new Version(1, 0, 3), $"Expected App version >= 1.0.3, got {csprojVerStr}");
+            Assert.True(csprojVer >= new Version(1, 0, 4), $"Expected App version >= 1.0.4, got {csprojVerStr}");
 
             Version expectedFourPart = new Version(csprojVer.Major, csprojVer.Minor, Math.Max(0, csprojVer.Build), 0);
             var asmVerMatch = Regex.Match(appCsproj, @"<AssemblyVersion>([^<]+)</AssemblyVersion>");
@@ -218,6 +219,86 @@ namespace RvtParamSwapper.Tests
                 Assert.Equal(expectedFourPart.ToString(), fvi.FileVersion);
                 Assert.NotNull(fvi.ProductVersion);
                 Assert.StartsWith(csprojVerStr, fvi.ProductVersion!, StringComparison.Ordinal);
+            }
+        }
+
+        [Fact]
+        public void MainWindowSearchBarPlacementAndReadmeDownloadCtaAreValid()
+        {
+            string root = TestPaths.FindRepoRoot();
+
+            string mainWindowXamlPath = Path.Combine(root, "dotnet", "RvtParamSwapper.App", "UI", "MainWindow.xaml");
+            Assert.True(File.Exists(mainWindowXamlPath), $"Expected file missing: {mainWindowXamlPath}");
+            string xaml = File.ReadAllText(mainWindowXamlPath, Encoding.UTF8);
+
+            XDocument doc = XDocument.Parse(xaml);
+            Assert.NotNull(doc.Root);
+
+            int idxAutoMatch = xaml.IndexOf("x:Name=\"BtnAutoMatch\"", StringComparison.Ordinal);
+            int idxSearch = xaml.IndexOf("x:Name=\"TxtMappingSearch\"", StringComparison.Ordinal);
+            int idxGrid = xaml.IndexOf("x:Name=\"GridMapping\"", StringComparison.Ordinal);
+
+            Assert.True(idxAutoMatch >= 0, "Could not locate x:Name=\"BtnAutoMatch\" in MainWindow.xaml.");
+            Assert.True(idxSearch >= 0, "Could not locate x:Name=\"TxtMappingSearch\" in MainWindow.xaml.");
+            Assert.True(idxGrid >= 0, "Could not locate x:Name=\"GridMapping\" in MainWindow.xaml.");
+            Assert.True(
+                idxAutoMatch < idxSearch && idxSearch < idxGrid,
+                $"Expected TxtMappingSearch between BtnAutoMatch and GridMapping (indices: AutoMatch={idxAutoMatch}, Search={idxSearch}, Grid={idxGrid}).");
+
+            // Also verify via parsed XML that TxtMappingSearch sits in its own Grid.Row strictly between BtnAutoMatch and GridMapping.
+            XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+            XElement? gridMappingEl = doc.Descendants().FirstOrDefault(e => string.Equals((string?)e.Attribute(xNs + "Name"), "GridMapping", StringComparison.Ordinal));
+            Assert.NotNull(gridMappingEl);
+            XElement? block2Grid = gridMappingEl!.Parent;
+            Assert.NotNull(block2Grid);
+
+            int? GetBlock2Row(string elementName)
+            {
+                XElement? el = block2Grid!.Descendants().FirstOrDefault(e => string.Equals((string?)e.Attribute(xNs + "Name"), elementName, StringComparison.Ordinal));
+                if (el == null) return null;
+                XElement? cur = el;
+                while (cur != null && cur.Parent != block2Grid)
+                {
+                    cur = cur.Parent;
+                }
+                string? rowStr = (string?)cur?.Attribute("Grid.Row");
+                return int.TryParse(rowStr, out int row) ? row : (int?)null;
+            }
+
+            int? rowAutoMatch = GetBlock2Row("BtnAutoMatch");
+            int? rowSearch = GetBlock2Row("TxtMappingSearch");
+            int? rowGrid = GetBlock2Row("GridMapping");
+            Assert.True(
+                rowAutoMatch.HasValue && rowSearch.HasValue && rowGrid.HasValue &&
+                rowAutoMatch.Value < rowSearch.Value && rowSearch.Value < rowGrid.Value,
+                $"Expected Grid.Row ordering AutoMatch < Search < Grid, got {rowAutoMatch}, {rowSearch}, {rowGrid}.");
+
+            const string latestReleaseUrl = "https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases/latest";
+            const string releasesQuickStartLink = "[Releases](../../releases)";
+
+            var readmeChecks = new[]
+            {
+                (Path: Path.Combine(root, "README.md"), FeaturesHeading: "## Key Features"),
+                (Path: Path.Combine(root, "README.ru.md"), FeaturesHeading: "## \u041A\u043B\u044E\u0447\u0435\u0432\u044B\u0435 \u0432\u043E\u0437\u043C\u043E\u0436\u043D\u043E\u0441\u0442\u0438")
+            };
+
+            foreach (var item in readmeChecks)
+            {
+                Assert.True(File.Exists(item.Path), $"Expected README missing: {item.Path}");
+                string md = File.ReadAllText(item.Path, Encoding.UTF8);
+
+                int idxLatest = md.IndexOf(latestReleaseUrl, StringComparison.Ordinal);
+                int idxFeatures = md.IndexOf(item.FeaturesHeading, StringComparison.Ordinal);
+                int idxQuickStartReleases = md.IndexOf(releasesQuickStartLink, StringComparison.Ordinal);
+
+                Assert.True(idxLatest >= 0, $"{Path.GetFileName(item.Path)} is missing top download CTA link '{latestReleaseUrl}'.");
+                Assert.True(idxFeatures > 0, $"{Path.GetFileName(item.Path)} is missing heading '{item.FeaturesHeading}'.");
+                Assert.True(
+                    idxLatest < idxFeatures,
+                    $"{Path.GetFileName(item.Path)} must place '{latestReleaseUrl}' above '{item.FeaturesHeading}'.");
+                Assert.True(
+                    idxQuickStartReleases > idxFeatures,
+                    $"{Path.GetFileName(item.Path)} must keep '{releasesQuickStartLink}' intact below '{item.FeaturesHeading}'.");
             }
         }
 

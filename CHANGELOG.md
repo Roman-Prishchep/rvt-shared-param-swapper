@@ -5,6 +5,12 @@ All notable changes to **RVT Shared Parameter Swapper** will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-06
+
+### Improved
+- Relocated the parameter search bar (`TxtMappingSearch`) to its own left-aligned strip between the `Auto-Match ▾` action bar and the mapping grid, directly above the `Project Parameter` name column for immediate visibility.
+- Added a prominent top-of-page **Download Latest Release** button linking directly to `releases/latest` at the top of `README.md` and `README.ru.md` (while keeping the `Quick Start` / `Releases` section intact).
+
 ## [1.0.3] - 2026-12-04
 
 ### Added

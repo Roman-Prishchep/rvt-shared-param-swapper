@@ -82,7 +82,7 @@ namespace RvtParamSwapper.App.UI
                     : attr.InformationalVersion;
             }
             var ver = typeof(MainWindow).Assembly.GetName().Version;
-            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.3";
+            return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.4";
         }
 
         private AppSettings _settings;
