@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases/latest">
-    <img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%BF%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D1%8E%D1%8E_%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8E-Windows_x64_(Portable_EXE)-1d4ed8?style=for-the-badge&labelColor=2563eb" alt="Скачать последнюю версию (Windows x64 Portable EXE)" />
+    <img src="assets/download-cta-ru.svg" alt="Скачать последнюю версию (Windows x64 Portable EXE)" />
   </a>
   <br />
   <sub>Бесплатно (MIT) &bull; Revit 2020&ndash;2027 &bull; Без установки &bull; <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases">Все релизы</a></sub>

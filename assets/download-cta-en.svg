@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="490" height="34" viewBox="0 0 490 34" role="img" aria-label="Download Latest Release: Windows x64 (Portable EXE)">
+  <title>Download Latest Release (Windows x64 Portable EXE)</title>
+  <defs>
+    <clipPath id="cta-clip">
+      <rect width="490" height="34" rx="5" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#cta-clip)" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="246" height="34" fill="#2563EB" />
+    <rect x="246" y="0" width="244" height="34" fill="#2EA44F" />
+  </g>
+  <!-- Crisp download arrow icon -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M23 10.5V19.5" />
+    <path d="M19.5 16.5L23 20L26.5 16.5" />
+    <path d="M17.5 23.5H28.5" />
+  </g>
+  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.4" text-rendering="geometricPrecision">
+    <text x="134" y="20.8">DOWNLOAD LATEST RELEASE</text>
+    <text x="368" y="20.8">WINDOWS X64 (PORTABLE EXE)</text>
+  </g>
+</svg>

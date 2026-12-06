@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases/latest">
-    <img src="https://img.shields.io/badge/Download_Latest_Release-Windows_x64_(Portable_EXE)-1d4ed8?style=for-the-badge&labelColor=2563eb" alt="Download Latest Release (Windows x64 Portable EXE)" />
+    <img src="assets/download-cta-en.svg" alt="Download Latest Release (Windows x64 Portable EXE)" />
   </a>
   <br />
   <sub>Free &amp; Open Source (MIT) &bull; Revit 2020&ndash;2027 &bull; No Install Required &bull; <a href="https://github.com/Roman-Prishchep/rvt-shared-param-swapper/releases">All Releases</a></sub>
